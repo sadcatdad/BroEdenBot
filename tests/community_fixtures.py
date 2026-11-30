@@ -16,17 +16,7 @@ def evaluation_rows(count=28):
     } for i in range(count)]
 
 
-def evaluation_data(rows=None, rating=3):
+def contribution_evidence(rows=None):
     rows = rows if rows is not None else evaluation_rows()
-    evidence = [r['message_id'] for r in rows[::7]]
-    return {
-        'summary': 'Helpful in discussions.', 'strengths': ['Welcomes newcomers.'],
-        'growthOpportunities': [], 'limitations': 'Selected archived activity only.',
-        'contributionRubric': {
-            'categories': {key: {'rating': rating, 'explanation': 'Offers thoughtful, welcoming replies.',
-                                'evidenceMessageIds': evidence} for key, _, _ in CATEGORIES},
-            'conductIncidents': [],
-        },
-        'contextQuotes': [{'messageId': rows[0]['message_id'], 'quote': 'I can help with that.',
-                           'timestamp': rows[0]['timestamp'], 'channelName': 'general'}] if rows else [],
-    }
+    return {key: {r['message_id'] for r in rows[index % 2 * 7::7][:3]}
+            for index, (key, _, _) in enumerate(CATEGORIES)}

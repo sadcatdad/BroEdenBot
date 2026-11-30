@@ -516,8 +516,8 @@ have **View Channel**, **Send Messages** (or **Send Messages in Threads**), and
 - `/context help`, `/context status`, `/context search`, `/context summarize`,
   `/context timeline`, `/context channel` — Private full-server message
   archive, search, and timeline tools with optional `post_to` channel delivery.
-  Authorized staff can run `/context user` to post a deliberately high-level
-  public member evaluation.
+  Authorized staff can run `/context user` to post a community
+  contribution report.
 - `/rulecard draft` — AI-drafted rule reminder preview for staff review.
 - `/vcrewards audit` — Runs a private, read-only VCXP safety audit.
 
@@ -717,20 +717,12 @@ The shared AI framework lives in `utils/ai_config.py`, `utils/ai_costs.py`,
 reports model, token usage, estimated cost, and daily/monthly spend. `/ai
 status` reports configuration and budget totals without showing secrets.
 
-For `/context user`, history extraction uses `AI_MODEL_FAST` and the final
-rubric uses `AI_MODEL_DEFAULT`; changing `MESSAGE_CONTEXT_MODEL` does not
-change these shared-framework routes. A successful default-tier `/ai test`
-does not establish that the fast tier works. If history review reports a
-missing model, check the tier named in the response and the model in usage
-logs. On the self-hosted server, replace an unavailable fast model with
-`AI_MODEL_FAST=gemini-3.1-flash-lite` in `~/broedenbot/service.env`, then run
-`bebotrestart` from Mac Terminal to recreate the app and load the change.
-Existing explicit environment values override code defaults, so deploying a
-new default alone does not correct an existing `service.env` value. A plain
-Docker restart retains the old container environment. Model lists can include
-an endpoint that rejects generation for the configured key; verify a small
-structured request as well. Model failures record zero cost, stop remaining
-history requests, and never publish a member score.
+The contribution report uses `AI_MODEL_FAST` to classify evidence and
+computes the rubric locally. On the self-hosted server, the verified fast
+model setting is `AI_MODEL_FAST=gemini-3.1-flash-lite` in
+`~/broedenbot/service.env`. Run `bebotrestart` from Mac Terminal to reload
+runtime configuration, or `bebotdeploy` to install a new code release. The
+default tier used by `/ai test` is an independent route.
 
 `/ai kb import` accepts pasted text or a `.txt`, `.md`, or `.markdown`
 attachment, chunks it, and replaces any existing source with the same name.
@@ -803,35 +795,15 @@ Markdown is escaped, and only Discord message URLs become jump links.
 - `/context timeline <after> [before] [channel] [topic] [granularity] [post_to]` —
   Chronological staff narrative.
 - `/context user <user> [timeframe] [channel] [include_bots] [max_messages] [post_to]`
-  — Authorized staff can post **two embeds in one message**: a member overview
-  and a separate **Community Contribution Score** rubric card with an attached
-  PNG matrix. The matrix highlights each category's 0–4 rating, earned bonus,
-  short explanation, final score, calculation, deductions, confidence, and
-  coverage. It is rendered locally from the verified score without another AI
-  call. A compact text summary and image description remain accessible; missing
-  Attach Files permission, render failures, or definitively rejected uploads
-  fall back to the complete text rubric. This works in the invoking channel
-  and through `post_to`, with existing live destination checks. Defaults are
-  **90 days and 2,500 messages**, adjustable up to **5,000**. Capped reviews
-  sample across weeks/channels instead of taking only the latest messages.
-  The score is calculated by the bot as `70 + evidence-backed bonuses -
-  supported conduct deductions`, with five category ratings (connection 10,
-  inclusion 7, support 6, initiative 4, constructive conduct 3), conduct ceilings,
-  confidence, and reviewed/available coverage. Insufficient evidence or serious
-  concerns withhold a numerical judgment. A result requiring conduct review
-  stays private: the invoker receives the available overview, the reason the
-  score is withheld, and source-message links instead of a blank channel card.
-  Current archive access is rechecked before delivering that preview.
-  Direct evidence is required for
-  ratings and growth opportunities; neither missing VC activity nor concise,
-  GIF, personal-sharing, or appropriate NSFW participation is misconduct.
-  Up to five verbatim target quotes have their metadata verified against source
-  rows. Nearby messages provide interpretation only, never other-member quotes.
-  NSFW quotes are permitted; secrets, staff/moderation history, and other members'
-  identities are not. The two embeds share Discord's 6,000-character budget.
-  Optional timeframes: `24h`, `3d`, `7d`, `14d`, `30d`, `60d`, and `90d`.
-  The retained `include_bots` option is compatibility-only; contribution
-  evaluations require a human and exclude bot-authored activity.
+  — Posts the member’s observed strengths and community contribution rubric
+  to `post_to` or the invoking channel. The two embeds include a locally
+  rendered score matrix, with a text fallback when attachments are unavailable.
+  The command samples up to 2,500 messages across 90 days by default, with
+  an adjustable limit of 5,000. Eligible sources are current community channels
+  readable by the member through @everyone or an ordinary role. Staff channels,
+  private threads, inaccessible sources, and archive exclusions are skipped.
+  `channel` filters source history and `post_to` controls delivery.
+  The compatibility option `include_bots` has no effect on scoring.
 
 - `/context channel <channel> <timeframe> [topic] [include_bots] [max_messages] [post_to]`
   — Channel recap. Timeframes include `1h`, `6h`, `12h`, `24h`, `3d`, `7d`,
@@ -840,50 +812,20 @@ Markdown is escaped, and only Discord message URLs become jump links.
 [Illustrative matrix preview](docs/screenshots/community-contribution-matrix-preview.png)
 (example data, not an evaluation of a real member).
 
-User evaluations extract compact structured evidence through the fast tier,
-then validate a complete rubric from the default tier. One uncached evidence
-batch must succeed before the remaining batches run concurrently. Shared
-request-configuration, authentication, missing-model, or rate-limit failures
-stop queued requests and return a private actionable error; they never publish
-a member score. The evidence schema uses `none` for positive observations'
-concern type because Gemini rejects empty enum options. Final input is bounded
-locally and balanced across categories/dates. Summary-only, incomplete, or
-truncated responses are private generation errors, never a public
-"Insufficient evidence" judgment about the member. A full-review budget
-precheck and minimum input/output checks run before batch requests. Completed,
-verified evidence batches are held in a bounded in-memory cache for 20 minutes,
-so a final-response retry can reuse them; edited source text/context changes
-the cache key. Only one evaluation per member runs at a time. No budget cap is
-raised or bypassed. See [message-context troubleshooting](docs/message-context.md).
+The five categories measure connection, inclusion, support, initiative, and
+constructive conduct. Gemini returns category labels and target-message IDs.
+The bot checks those IDs and calculates 70 plus bonuses for examples across
+distinct exchanges, dates, and weeks. A score needs at least five interpretable
+sessions. Coverage reports successful AI batches, sampling, and confidence.
+Shared model, authentication, and budget failures return a private error.
+Successful batches can be reused for 20 minutes.
 
-Nearby conversations are initially sampled. After evidence extraction, the bot
-also retrieves context specifically for flagged target messages outside that
-sample, bounded to 160 anchors in the same server, channel, timeframe, and
-archive exclusions. The final assessment reconsiders preliminary flags using
-that context; another member's words never become target evidence or quotes.
-This adds local archive reads without an extra AI generation pass. Conduct
-context that cannot fit the configured input cap returns a private scope error
-instead of silently dropping it to produce a score. A minor flag without
-available context or an unresolved serious concern still withholds the score,
-but no placeholder evaluation is posted. Evaluation commands defer privately;
-only completed publishable evaluations become channel posts. These code
-changes require deployment with `bebotdeploy`, not only `bebotrestart`.
-
-With message-context tracking enabled, new command observations are recorded
-in `message_context_command_usage` in the same database. Own command invocation
-metadata is private and stores no arguments. Public evaluation cards show only
-observed third-party public responses with interaction metadata, including
-rank-check totals and peak 15-minute usage. Exact command names and inferred
-rank responses are distinguished; frequency alone causes no deduction or
-inference about motives. Configure `MESSAGE_CONTEXT_NSFW_ACCESS_ROLE_IDS` to
-snapshot access-role state and `MESSAGE_CONTEXT_RANK_BOT_IDS` to recognize
-trusted bots' textual rank cards when exact command metadata is unavailable.
-Missing role configuration/cache remains unknown, never a claimed numeric
-level. Other bots' ephemeral uses and image-only rank details cannot be read.
-Observations respect archive channel/parent exclusions and retention; this
-starts tracking after deployment and does not backfill historical commands.
-The additive command-observation table is created automatically at startup;
-restart/deploy the bot to register the updated slash defaults and limits.
+The channel report uses fixed rubric descriptions and aggregate counts.
+Archived text, source links, command usage, and AI-generated allegations are
+outside the public report. Staff can use the archive search and summary commands
+to review conduct in context. Destination permissions and the invoker’s
+current archive access are checked before posting. See the [message context
+guide](docs/message-context.md) for sources, scoring, and delivery details.
 
 Access requires `MESSAGE_CONTEXT_ALLOWED_ROLE_IDS` or `BOT_OWNER_USER_IDS`.
 Search, summarize, timeline, channel, and user commands accept optional
@@ -1947,7 +1889,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `AI_MONTHLY_BUDGET_USD` | Monthly estimated AI framework budget. Defaults to `10.00`. |
 | `AI_MAX_INPUT_TOKENS` | Maximum estimated framework input tokens. Defaults to `12000`. |
 | `AI_MAX_OUTPUT_TOKENS` | Ceiling on framework output tokens per call (billed on actual usage, not the cap). Defaults to `6144`; must exceed `AI_STRUCTURED_THINKING_BUDGET` plus the answer size. |
-| `AI_STRUCTURED_THINKING_BUDGET` | Thinking-token cap for reasoning-heavy calls like `/context` summaries. Billed as output tokens, so this is the main cost lever. `0` disables thinking; final rubric generation also validates completeness. Higher values allow more reasoning at higher cost. Defaults to `512`. |
+| `AI_STRUCTURED_THINKING_BUDGET` | Thinking-token cap for reasoning-heavy calls like `/context` summaries. Billed as output tokens, so this is the main cost lever. `0` disables thinking for supported models. Higher values allow more reasoning at higher cost. Defaults to `512`. |
 | `AI_DEFAULT_TEMPERATURE` | Default framework generation temperature. Defaults to `0.4`. |
 | `AI_MEMBER_COOLDOWN_SECONDS` | Reusable member-facing AI cooldown helper value. Defaults to `20`. |
 | `AI_STAFF_COOLDOWN_SECONDS` | Reusable staff/admin AI cooldown helper value. Defaults to `5`. |

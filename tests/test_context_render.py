@@ -61,59 +61,17 @@ class ParseAiJsonResponseTests(unittest.TestCase):
 
 
 from utils.community_contribution import calculate_scorecard
-from tests.community_fixtures import evaluation_rows, evaluation_data
+from tests.community_fixtures import evaluation_rows, contribution_evidence
 
 
 class PublicUserEvaluationRenderTests(unittest.TestCase):
-    def test_public_evaluation_renders_requested_representative_context(self):
-        embed = build_public_user_evaluation_embed(
-            {
-                "summary": "Consistently helpful in group discussions.",
-                "communityContributionScore": 82,
-                "strengths": ["Offers clear, welcoming answers."],
-                "growthOpportunities": ["Keep disagreements focused on ideas."],
-                "limitations": "Based on the selected timeframe.",
-                "contextQuotes": [
-                    {
-                        "quote": "I can help with that.",
-                        "timestamp": "2026-07-14T20:00:00+00:00",
-                        "channelName": "general",
-                        "jumpUrl": "https://discord.com/channels/1/2/3",
-                    }
-                ],
-                # Staff-only fields must not become public merely because a
-                # model returns unexpected extra JSON keys.
-                "messageReferences": [
-                    {"jumpUrl": "https://discord.com/channels/1/2/3"}
-                ],
-                "staffRelevantConcerns": ["Private staff note"],
-            },
-            {
-                "title": "Community Evaluation: Alice",
-                "timeframe_text": "Jul 1, 2026 – Jul 14, 2026\n20 messages reviewed",
-            },
-        )
-        fields = {field.name: field.value for field in embed.fields}
-
-        self.assertNotIn("Community Contribution Score", fields)
-        self.assertIn("Strengths Observed", fields)
-        self.assertIn("Growth Opportunities", fields)
-        self.assertIn("Representative Context", fields)
-        self.assertNotIn("Staff-Relevant Concerns", fields)
-        self.assertIn("I can help with that.", fields["Representative Context"])
-        self.assertIn("discord.com/channels/1/2/3", str(embed.to_dict()))
-        self.assertNotIn("Private staff note", str(embed.to_dict()))
-
     def test_rubric_gets_its_own_embed_and_combined_discord_budget(self):
         rows = evaluation_rows()
-        data = evaluation_data(rows)
-        data['summary'] = 'Detailed summary. ' * 200
-        data['strengths'] = ['x' * 300] * 5
-        data['growthOpportunities'] = ['y' * 300] * 5
-        data['limitations'] = 'z' * 2000
+        result = calculate_scorecard(contribution_evidence(rows), rows, total_matching=5000)
         metadata = {'title': 'Community Evaluation: Alice', 'timeframe_text': '90 days; 28 of 5000 messages sampled'}
-        overview = build_public_user_evaluation_embed(data, metadata)
-        score = build_community_score_embed(calculate_scorecard(data, rows, total_matching=5000), metadata)
+        overview = build_public_user_evaluation_embed(result, metadata)
+        self.assertIn("Strengths observed", {f.name for f in overview.fields})
+        score = build_community_score_embed(result, metadata)
         embeds = fit_public_evaluation_embeds(overview, score)
         self.assertEqual(len(embeds), 2)
         self.assertIn('93/100', embeds[1].description)
@@ -122,7 +80,7 @@ class PublicUserEvaluationRenderTests(unittest.TestCase):
         fields = {f.name: f.value for f in embeds[1].fields}
         self.assertIn('Connection and conversation', fields)
         self.assertIn('70 baseline + 22.5 bonuses', fields['Calculation'])
-        self.assertIn('Medium confidence', fields['Confidence and coverage'])
+        self.assertIn('Medium confidence', fields['Coverage'])
 
     def test_missing_rubric_displays_insufficient_evidence_not_zero(self):
         metadata = {'title': 'Community Evaluation: Alice', 'timeframe_text': 'Today'}

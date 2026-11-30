@@ -1,18 +1,14 @@
-import asyncio
-import json
-import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import aiosqlite
+import discord
 
-from cogs.message_context import MessageContext, PUBLIC_USER_EVALUATION_SCHEMA, PUBLIC_EVALUATION_SYSTEM_INSTRUCTION
+from cogs.message_context import MessageContext
 from utils.message_context import MESSAGE_CONTEXT_TABLE_SQL, MESSAGE_CONTEXT_INDEX_SQL
 from utils.context_commands import COMMAND_USAGE_SQL, COMMAND_USAGE_INDEX_SQL
-from tests.community_fixtures import evaluation_rows, evaluation_data
-from utils.public_evaluation import EVIDENCE_SCHEMA, PublicEvaluationError
 
 
 class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
@@ -46,11 +42,11 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
         for mid, extra in [('deleted', {'is_deleted': 1}), ('bot', {'is_bot': 1}),
                            ('webhook', {'is_webhook': 1}), ('excluded', {'channel': '999'}),
                            ('thread', {'parent_channel_id': '999'}), ('other-user', {'author': '456'}),
-                           ('other-guild', {'guild': '43'}), ('unknown', {'author_name': 'Deleted User'})]:
+                           ('other-guild', {'guild': '43'}), ('non-community', {'channel': '555'}), ('unknown', {'author_name': 'Deleted User'})]:
             await self.insert(mid, self.after, **extra)
         await self.cog.db.commit()
         rows, total = await self.cog._evaluation_rows(42, user_id=123, after=self.after,
-                        before=self.before, channel_id=None, max_messages=60)
+                        before=self.before, channel_id=None, max_messages=60, source_ids={99, 100})
         self.assertEqual(total, 2790)
         self.assertEqual(len(rows), 60)
         self.assertEqual({row['channel_id'] for row in rows}, {'99', '100'})
@@ -58,7 +54,7 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess((min(stamps)-start).days, 7)
         self.assertGreater((max(stamps)-start).days, 82)
         rows2, _ = await self.cog._evaluation_rows(42, user_id=123, after=self.after,
-                        before=self.before, channel_id=None, max_messages=60)
+                        before=self.before, channel_id=None, max_messages=60, source_ids={99, 100})
         self.assertEqual([r['message_id'] for r in rows], [r['message_id'] for r in rows2])
 
     async def test_nearby_context_keeps_guild_channel_time_and_exclusion_boundaries(self):
@@ -73,7 +69,7 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
             await self.insert(mid, stamp, **extra)
         await self.cog.db.commit()
         rows, _ = await self.cog._evaluation_rows(42, user_id=123, after=self.after,
-                        before=self.before, channel_id=99, max_messages=1)
+                        before=self.before, channel_id=99, max_messages=1, source_ids={99})
         target = await self.cog._fetchall("SELECT * FROM message_context_messages WHERE message_id='target'", ())
         nearby = await self.cog._evaluation_nearby(42, target, after=self.after, before=self.before)
         self.assertEqual([r['message_id'] for r in nearby['target']], ['reply'])
@@ -86,8 +82,9 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.cog._evaluation_rows = AsyncMock(return_value=([], 0))
         self.cog._evaluation_nearby = AsyncMock(return_value={})
         self.cog._command_usage_summary = AsyncMock(return_value='No observed commands.')
-        self.cog._send_structured_analysis = AsyncMock()
-        interaction = SimpleNamespace(guild_id=42, response=SimpleNamespace(defer=AsyncMock()))
+        self.cog._send_contribution_report = AsyncMock()
+        self.cog._community_channel_ids = Mock(return_value={99})
+        interaction = SimpleNamespace(guild_id=42, guild=SimpleNamespace(), response=SimpleNamespace(defer=AsyncMock()))
         await MessageContext.context_user.callback(self.cog, interaction, user=SimpleNamespace(id=123, display_name='Alice'))
         query = self.cog._evaluation_rows.await_args.kwargs
         self.assertEqual(query['max_messages'], 2500)
@@ -95,63 +92,32 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
         max_option = next(p for p in MessageContext.context_user.parameters if p.name == 'max_messages')
         self.assertEqual(max_option.max_value, 5000)
         self.assertTrue(interaction.response.defer.await_args.kwargs['ephemeral'])
-        self.assertEqual(self.cog._send_structured_analysis.await_args.kwargs['context_bounds'],
-                         (query['after'], query['before']))
+        self.assertEqual(query["source_ids"], {99})
 
-    async def test_targeted_context_fetch_does_not_resample_flagged_messages(self):
-        rows = evaluation_rows(1041)
-        # The initial representative sample selects offsets 0,13,26,...;
-        # offset 1 is intentionally outside it.
-        target = rows[1]
-        await self.insert(target['message_id'], target['timestamp'])
-        reply_time = (datetime.fromisoformat(target['timestamp']) + timedelta(minutes=1)).isoformat()
-        await self.insert('reply', reply_time, author='456')
-        await self.insert('wrong-guild', reply_time, author='456', guild='77')
-        await self.insert('wrong-channel', reply_time, author='456', channel='100')
-        await self.insert('deleted-reply', reply_time, author='456', is_deleted=1)
-        await self.cog.db.commit()
-        nearby = await self.cog._evaluation_nearby(
-            42, rows, after=self.after, before=self.before,
-            anchor_ids={target['message_id']},
+    def test_source_scope_accepts_member_role_and_excludes_staff_and_private_threads(self):
+        everyone = SimpleNamespace(id=42)
+        verified = SimpleNamespace(id=1, managed=False, permissions=discord.Permissions.none())
+        ranger = SimpleNamespace(id=2, managed=False, permissions=discord.Permissions.none())
+        member = SimpleNamespace(roles=[everyone, verified, ranger])
+        readable = discord.Permissions(view_channel=True, read_message_history=True)
+        hidden = discord.Permissions.none()
+
+        def channel(channel_id, name, granted, category=None):
+            result = Mock(spec=discord.TextChannel)
+            result.id, result.name, result.category = channel_id, name, category
+            result.permissions_for.side_effect = lambda actor: readable if actor is granted or actor is member else hidden
+            return result
+
+        general = channel(99, "general", verified)
+        staff = channel(100, "private-room", ranger)
+        moderation = channel(101, "welcome", verified, SimpleNamespace(name="Moderator tickets"))
+        archive_only = channel(102, "restricted", ranger)
+        thread = Mock(spec=discord.Thread)
+        thread.id, thread.name, thread.parent = 103, "side-conversation", general
+        thread.is_private.return_value = True
+        guild = SimpleNamespace(
+            default_role=everyone, channels=[general, staff, moderation, archive_only], threads=[thread],
         )
-        self.assertEqual([r['message_id'] for r in nearby[target['message_id']]], ['reply'])
-        self.assertEqual(await self.cog._evaluation_nearby(
-            42, rows, after=self.after, before=target['timestamp'],
-            anchor_ids={target['message_id']},
-        ), {})
-
-
-class EvaluationSynthesisTests(unittest.IsolatedAsyncioTestCase):
-    async def test_partial_batches_report_exact_coverage_and_bound_concurrency(self):
-        cog = MessageContext(SimpleNamespace())
-        rows = evaluation_rows(8)
-        active = peak = 0
-
-        async def generate(**kwargs):
-            nonlocal active, peak
-            if kwargs.get('response_schema') == PUBLIC_USER_EVALUATION_SCHEMA:
-                return SimpleNamespace(ok=True, blocked_by_budget=False, text=json.dumps(evaluation_data(rows)), model_used='test')
-            active += 1
-            peak = max(peak, active)
-            await asyncio.sleep(0)
-            active -= 1
-            if 'Evidence batch 2/' in kwargs['prompt']:
-                raise RuntimeError('One batch failed')
-            ids = re.findall(r'(?m)^TARGET messageId=([^\n]+)', kwargs['prompt'])
-            evidence = {'observations': [{'category': 'connection', 'explanation': 'Welcoming replies.',
-                        'evidenceMessageIds': ids[:2], 'concernType': ''}], 'quoteMessageIds': ids[:1]}
-            return SimpleNamespace(ok=True, blocked_by_budget=False, text=json.dumps(evidence), error=None)
-        interaction = SimpleNamespace(user=SimpleNamespace(id=1), guild_id=42, channel_id=99)
-        with patch('cogs.message_context.MAX_GEMINI_ROWS_PER_CHUNK', 2), patch('cogs.message_context.generate_ai_response', side_effect=generate):
-            parsed, _ = await cog._synthesize_structured(rows, task='Rubric', request='90d',
-                schema=PUBLIC_USER_EVALUATION_SCHEMA, include_links=True, interaction=interaction,
-                source_command='/context user', task_type='public_context_user', public_result=True,
-                nearby={}, system_instruction=PUBLIC_EVALUATION_SYSTEM_INSTRUCTION)
-        self.assertLessEqual(peak, 3)
-        self.assertGreater(peak, 1)
-        self.assertEqual(parsed['_rubricCoverage']['failedChunks'], 1)
-        self.assertEqual(set(parsed['_rubricCoverage']['reviewedIds']), {'1000', '1001', '1004', '1005', '1006', '1007'})
-
-
-if __name__ == '__main__':
-    unittest.main()
+        with patch("cogs.message_context.configured_staff_role_ids", return_value={2}), \
+             patch("cogs.message_context.get_csv_ids_setting", return_value=[]):
+            self.assertEqual(self.cog._community_channel_ids(guild, member), {99})

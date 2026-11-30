@@ -10,7 +10,7 @@ from typing import Optional
 
 import discord
 
-from utils.community_contribution import BASELINE, Scorecard, scorecard_label
+from utils.community_contribution import BASELINE, CATEGORY_DESCRIPTIONS, Scorecard, scorecard_label
 from utils.message_context import parse_timestamp, safe_discord_jump_url
 from utils.privacy import redact_sensitive_text
 from utils.ui import branded_embed, truncate
@@ -368,119 +368,61 @@ def build_user_context_embed(data: dict, metadata: dict) -> discord.Embed:
     return truncate_embed(embed)
 
 
-def build_public_user_evaluation_embed(data: dict, metadata: dict) -> discord.Embed:
-    """Render the deliberately high-level, public `/context user` result.
-
-    The caller deliberately requested public source context, so this can show
-    a small set of representative quotes and their Discord jump links. Do not
-    add staff concerns, staff follow-up, or a raw synthesis fallback here.
-    """
-    summary = clean_markdown(str(data.get("summary") or ""))
+def build_public_user_evaluation_embed(scorecard: Scorecard, metadata: dict) -> discord.Embed:
+    """Build shareable copy solely from the fixed rubric and source counts."""
     embed = branded_embed(
         metadata["title"],
-        description=truncate(summary, DESCRIPTION_LIMIT, "No evaluation available."),
+        description="Community contribution across the selected archived conversations.",
         footer=PUBLIC_EVALUATION_FOOTER_TEXT,
     )
     embed.add_field(name="Timeframe", value=metadata["timeframe_text"], inline=False)
+    strengths = [
+        f"{CATEGORY_DESCRIPTIONS[category.key]}. {category.explanation}"
+        for category in sorted(scorecard.categories, key=lambda item: -item.rating)
+        if category.rating
+    ]
+    if strengths:
+        embed.add_field(name="Strengths observed", value=format_bullet_list(strengths), inline=False)
     embed.add_field(
-        name="Strengths Observed",
-        value=format_bullet_list(data.get("strengths")),
+        name="Scope",
+        value="Community text activity. Voice, private conversations, and moderation history are outside this report.",
         inline=False,
     )
-    embed.add_field(
-        name="Growth Opportunities",
-        value=format_bullet_list(
-            data.get("growthOpportunities"),
-            empty_text="No specific growth opportunities noted.",
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="Representative Context",
-        value=format_message_references(
-            [
-                {**quote, "label": quote.get("quote", "")}
-                for quote in data.get("contextQuotes", [])
-                if isinstance(quote, dict)
-            ],
-            secondary_field="channelName",
-            secondary_template="in #{value}",
-            empty_text="No representative quotes were available.",
-        ),
-        inline=False,
-    )
-    limitations = clean_markdown(str(data.get("limitations") or ""))
-    embed.add_field(
-        name="Limitations",
-        value=truncate(limitations, FIELD_VALUE_LIMIT, "No limitations noted."),
-        inline=False,
-    )
-    return truncate_embed(embed)
+    return embed
 
 
 def build_community_score_embed(scorecard: Scorecard, metadata: dict, *,
                                 matrix_image_url: Optional[str] = None) -> discord.Embed:
-    """A second public embed explains the actual deterministic rubric result."""
     title = str(metadata["title"]).replace("Community Evaluation:", "Community Contribution Score:")
-    label = scorecard_label(scorecard)
-    embed = branded_embed(title, description=(
-        f"**{scorecard.score}/100 — {label}**" if scorecard.score is not None else f"**{label}**"
-    ), footer="Community rubric v1 • AI evidence assessment; bot-calculated total")
+    description = scorecard_label(scorecard)
+    if scorecard.score is not None:
+        description = f"{scorecard.score}/100 · {description}"
+    embed = branded_embed(title, description=f"**{description}**", footer="Community rubric v2")
     if matrix_image_url:
         embed.set_image(url=matrix_image_url)
-        if scorecard.status == "scored":
-            # Compact screen-reader text complements the image and its
-            # attachment description. The complete text fallback is kept below.
+        if scorecard.score is not None:
             embed.add_field(name="Rubric results", value="\n".join(
                 f"{category.name}: {category.rating}/4 · +{category.bonus:g}/{category.maximum}"
                 for category in scorecard.categories
-            ) or "No supported category ratings.", inline=False)
-            embed.add_field(name="Calculation", value=(
-                f"{BASELINE} + {scorecard.bonus:g} − {scorecard.penalty} → **{scorecard.score}/100**"
-                + (f" · ceiling {scorecard.ceiling}" if scorecard.ceiling is not None else "")
             ), inline=False)
-        else:
-            embed.add_field(name="Score status", value=scorecard.explanation, inline=False)
-        embed.add_field(name="Coverage", value=(
-            f"{scorecard.confidence} confidence · {scorecard.exchanges} interpretable sessions\n"
-            f"{metadata['timeframe_text']}"
-        ), inline=False)
-        return truncate_embed(embed, max_total=1_500)
-    for category in scorecard.categories:
-        explanation = truncate(clean_markdown(category.explanation), 180, "Not observed.")
-        embed.add_field(name=category.name, value=(
-            f"**{category.rating}/4 → +{category.bonus:g}/{category.maximum}**\n{explanation}"
-        ), inline=False)
-    if not scorecard.categories:
-        embed.add_field(name="Rubric results", value="A complete, supported rubric was unavailable.", inline=False)
-    # Do not publish unreviewed serious allegations or an implied numerical total.
-    if scorecard.status == "scored":
-        arithmetic = f"{BASELINE} baseline + {scorecard.bonus:g} bonuses − {scorecard.penalty} deductions"
-        if scorecard.ceiling is not None:
-            arithmetic += f"\nApplicable ceiling: {scorecard.ceiling}/100."
-        arithmetic += f"\nRounded final score: **{scorecard.score}/100**."
-        embed.add_field(name="Calculation", value=arithmetic, inline=False)
-        deduction_text = "\n".join(
-            f"• −{points}: {truncate(clean_markdown(reason), 150, 'Supported conduct concern.')}"
-            for points, reason in scorecard.deductions[:4]
-        ) or "No supported conduct deductions."
-        if len(scorecard.deductions) > 4:
-            remaining = sum(points for points, _ in scorecard.deductions[4:])
-            deduction_text += f"\n• {len(scorecard.deductions) - 4} additional incidents: −{remaining} combined."
-        embed.add_field(name="Conduct deductions", value=deduction_text, inline=False)
+    else:
+        for category in scorecard.categories:
+            embed.add_field(
+                name=category.name,
+                value=f"**{category.rating}/4 · +{category.bonus:g}/{category.maximum}**\n{category.explanation}",
+                inline=False,
+            )
+    if scorecard.score is not None:
+        calculation = f"{BASELINE} baseline + {scorecard.bonus:g} bonuses → **{scorecard.score}/100**"
+        if scorecard.ceiling is not None and BASELINE + scorecard.bonus >= 89:
+            calculation += "\nScores of 90+ require evidence spanning at least three weeks."
+        embed.add_field(name="Calculation", value=calculation, inline=False)
     else:
         embed.add_field(name="Score status", value=scorecard.explanation, inline=False)
-    embed.add_field(name="Confidence and coverage", value=(
-        f"**{scorecard.confidence} confidence** • {scorecard.exchanges} interpretable sessions\n"
+    embed.add_field(name="Coverage", value=(
+        f"{scorecard.confidence} confidence · {scorecard.exchanges:,} interpretable sessions\n"
         f"{metadata['timeframe_text']}"
     ), inline=False)
-    embed.add_field(name="How to read this rubric", value=(
-        "0 = not observed · 1 = one example · 2 = separate exchanges · "
-        "3 = recurring across dates · 4 = sustained across weeks.\n"
-        "70–79 healthy · 80–89 positive · 90+ exceptional. Missing activity is not a deduction."
-    ), inline=False)
-    if scorecard.status == "scored":
-        embed.add_field(name="Limitations", value=scorecard.explanation, inline=False)
     return truncate_embed(embed, max_total=3_000)
 
 

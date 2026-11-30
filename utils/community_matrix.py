@@ -32,12 +32,11 @@ def matrix_alt_text(scorecard: Scorecard) -> str:
     """Discord attachment descriptions are limited to 1024 characters."""
     lines = [f"Community contribution: {scorecard.score}/100." if scorecard.score is not None
              else scorecard_label(scorecard) + "."]
-    if scorecard.status != "review_required":
-        lines.extend(f"{c.name}: {c.rating}/4, +{c.bonus:g}/{c.maximum}. {_text(c.explanation)[:85]}"
-                     for c in scorecard.categories)
-    if scorecard.status == "scored":
-        lines.append(f"{BASELINE} baseline + {scorecard.bonus:g} bonuses - {scorecard.penalty} deductions.")
-    lines.append(f"{scorecard.confidence} confidence; {scorecard.exchanges} sessions. Missing activity is not a deduction.")
+    lines.extend(f"{c.name}: {c.rating}/4, +{c.bonus:g}/{c.maximum}. {_text(c.explanation)[:85]}"
+                 for c in scorecard.categories)
+    if scorecard.score is not None:
+        lines.append(f"{BASELINE} baseline + {scorecard.bonus:g} bonuses.")
+    lines.append(f"{scorecard.confidence} confidence. {scorecard.exchanges} sessions.")
     return " ".join(lines)[:1_024]
 
 
@@ -46,25 +45,16 @@ def render_community_matrix(scorecard: Scorecard, metadata: dict) -> bytes:
     fonts = {size: load_font("supporting_stat", family="Calibri Regular", size_override=size)
              for size in (18, 20, 22, 24, 26, 28, 40, 48, 76)}
     measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    scored = scorecard.status == "scored"
-    review = scorecard.status == "review_required"
-    by_key = {c.key: c for c in scorecard.categories} if not review else {}
-    deduction_lines = []
-    if scored:
-        for points, reason in scorecard.deductions[:4]:
-            deduction_lines.extend(wrap_text(measure, f"−{points}  {_text(reason)}", fonts[20], 1_120, 2))
-        if len(scorecard.deductions) > 4:
-            remainder = sum(points for points, _ in scorecard.deductions[4:])
-            deduction_lines.append(f"{len(scorecard.deductions) - 4} additional incidents · −{remainder} combined")
-        if not deduction_lines:
-            deduction_lines = ["No supported conduct deductions."]
-    else:
-        deduction_lines = list(wrap_text(measure, _text(scorecard.explanation), fonts[22], 1_120, 3))
+    scored = scorecard.score is not None
+    by_key = {c.key: c for c in scorecard.categories}
+    status_lines = [] if scored else list(
+        wrap_text(measure, _text(scorecard.explanation), fonts[22], 1_120, 3)
+    )
     notes = list(wrap_text(measure, _text(scorecard.explanation), fonts[18], 1_140, 2)) if scored else []
     coverage_lines = str(metadata.get("timeframe_text") or "Selected archived activity").splitlines()[:3]
     # Allocate the complete text layout before painting, including long
-    # coverage/deduction cases; never crop a warning or calculation.
-    height = (827 + 25 + (145 if scored else 32) + len(deduction_lines) * 25
+    # coverage and score status.
+    height = (827 + 25 + (145 if scored else 32) + len(status_lines) * 25
               + 20 + 18 + 29 + len(coverage_lines) * 25 + 12 + len(notes) * 21 + 68)
     image = Image.new("RGB", (WIDTH, height), BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -109,8 +99,7 @@ def render_community_matrix(scorecard: Scorecard, metadata: dict) -> bytes:
         draw.line((left + 1, y, right - 1, y), fill=BORDER)
         write(65, y + 12, short_names[key], 24, width=310)
         category = by_key.get(key)
-        reason = (category.explanation if category else
-                  "Awaiting staff review." if review else "No supported rating available.")
+        reason = category.explanation if category else "No supported rating available."
         for line_index, line in enumerate(wrap_text(draw, _text(reason), fonts[18], 307, 2)):
             write(65, y + 45 + line_index * 21, line, 18, MUTED, width=307)
         for rating, center in enumerate(rating_centers):
@@ -127,7 +116,7 @@ def render_community_matrix(scorecard: Scorecard, metadata: dict) -> bytes:
     y = matrix_bottom + 25
     if scored:
         labels = [("BASELINE", str(BASELINE)), ("EARNED BONUSES", f"+{scorecard.bonus:g}"),
-                  ("CONDUCT DEDUCTIONS", f"−{scorecard.penalty}")]
+                  ("CONTRIBUTION SCORE", f"{scorecard.score}/100")]
         for index, (label, value) in enumerate(labels):
             x = 44 + index * 405
             draw.rounded_rectangle((x, y, x + 382, y + 90), radius=14, fill=SURFACE, outline=BORDER)
@@ -142,7 +131,7 @@ def render_community_matrix(scorecard: Scorecard, metadata: dict) -> bytes:
     else:
         write(48, y, "NUMERICAL SCORE WITHHELD", 18, WARNING)
         y += 32
-    for line in deduction_lines:
+    for line in status_lines:
         write(48, y, line, 20 if scored else 22, MUTED, width=1_165)
         y += 25
     y += 20
@@ -158,7 +147,7 @@ def render_community_matrix(scorecard: Scorecard, metadata: dict) -> bytes:
     for line in notes:
         write(48, y, line, 18, MUTED, width=1_140)
         y += 21
-    write(48, height - 36, "RUBRIC v1  ·  Highlighted cell = observed rating  ·  0 = not observed, no deduction", 18, MUTED, width=1_165)
+    write(48, height - 36, "RUBRIC v2  ·  Highlighted cell = observed rating", 18, MUTED, width=1_165)
     output = io.BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue()

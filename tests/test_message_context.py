@@ -11,8 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 import aiosqlite
 
-from cogs.message_context import MessageContext, PUBLIC_EVALUATION_SYSTEM_INSTRUCTION
-from tests.community_fixtures import evaluation_rows, evaluation_data
+from cogs.message_context import MessageContext
 from scripts.import_message_context import ensure_schema, input_files, process_file
 from utils.message_context import (
     MESSAGE_CONTEXT_TABLE_SQL,
@@ -26,22 +25,6 @@ from utils.message_context import (
 
 
 class MessageContextHelperTests(unittest.TestCase):
-    def test_public_evaluation_uses_positive_score_calibration(self):
-        instruction = PUBLIC_EVALUATION_SYSTEM_INSTRUCTION.replace("\n", " ")
-        self.assertIn(
-            "70–79 is a generally respectful, genuine member",
-            instruction,
-        )
-        self.assertIn(
-            "80–89 is an actively positive",
-            instruction,
-        )
-        self.assertIn(
-            "Never deduct for concise messages, GIFs",
-            instruction,
-        )
-        self.assertIn("voice chat", instruction)
-
     def test_access_requires_owner_or_allowed_role(self):
         self.assertTrue(has_message_context_access(10, [], set(), {10}))
         self.assertTrue(has_message_context_access(20, [30], {30}, set()))
@@ -355,138 +338,6 @@ class MessageContextLiveTrackingTests(unittest.IsolatedAsyncioTestCase):
         await cursor.close()
         self.assertNotIn("do-not-store", content)
         self.assertIn("[REDACTED]", content)
-
-
-class PublicUserEvaluationDeliveryTests(unittest.IsolatedAsyncioTestCase):
-    def _interaction(self):
-        return SimpleNamespace(
-            user=SimpleNamespace(id=10),
-            guild_id=42,
-            channel_id=99,
-            followup=SimpleNamespace(send=AsyncMock()),
-        )
-
-    async def test_public_evaluation_posts_the_requested_structured_quotes(self):
-        cog = MessageContext(SimpleNamespace())
-        cog._synthesize_structured = AsyncMock(
-            return_value=(
-                {
-                    **evaluation_data(),
-                    "summary": "Helpful in discussions.",
-                    "communityContributionScore": 81,
-                    "strengths": ["Welcomes newcomers."],
-                    "growthOpportunities": [],
-                    "limitations": "Short review window.",
-                    "contextQuotes": [
-                        {
-                            "messageId": "1000",
-                        "quote": "I can help with that.",
-                            "timestamp": "2026-07-14T20:00:00+00:00",
-                            "channelName": "general",
-                            "jumpUrl": "https://discord.com/channels/1/2/3",
-                        }
-                    ],
-                },
-                "private raw fallback text",
-            )
-        )
-        interaction = self._interaction()
-
-        await cog._send_structured_analysis(
-            interaction,
-            evaluation_rows(),
-            kind="public_user",
-            title="Community Evaluation: Alice",
-            task="test",
-            request="test",
-            schema={},
-            timeframe_text="Jul 1 – Jul 14\n20 messages reviewed",
-            total_matching_count=20,
-            target_label="user=123",
-            timeframe_label="14d",
-            source_command="/context user",
-            task_type="public_context_user",
-            public_result=True,
-        )
-
-        payload = interaction.followup.send.await_args.kwargs
-        self.assertFalse(payload["ephemeral"])
-        self.assertEqual(len(payload["embeds"]), 2)
-        self.assertIn("discord.com/channels", str(payload["embeds"][0].to_dict()))
-        self.assertIn("I can help with that.", str(payload["embeds"][0].to_dict()))
-        self.assertNotIn("private raw fallback text", str(payload["embeds"][0].to_dict()))
-
-    async def test_public_evaluation_never_falls_back_to_raw_archive_text(self):
-        cog = MessageContext(SimpleNamespace())
-        cog._synthesize_structured = AsyncMock(
-            return_value=(None, "private raw archive recap")
-        )
-        interaction = self._interaction()
-
-        await cog._send_structured_analysis(
-            interaction,
-            evaluation_rows(),
-            kind="public_user",
-            title="Community Evaluation: Alice",
-            task="test",
-            request="test",
-            schema={},
-            timeframe_text="Jul 1 – Jul 14\n20 messages reviewed",
-            total_matching_count=20,
-            target_label="user=123",
-            timeframe_label="14d",
-            source_command="/context user",
-            task_type="public_context_user",
-            public_result=True,
-        )
-
-        payload = interaction.followup.send.await_args
-        self.assertTrue(payload.kwargs["ephemeral"])
-        self.assertIn("could not be generated", payload.args[0])
-        self.assertNotIn("private raw archive recap", str(payload))
-
-    async def test_public_evaluation_renderer_failure_stays_private(self):
-        cog = MessageContext(SimpleNamespace())
-        cog._synthesize_structured = AsyncMock(
-            return_value=(
-                {
-                    **evaluation_data(),
-                    "summary": "Helpful in discussions.",
-                    "communityContributionScore": 81,
-                    "strengths": [],
-                    "growthOpportunities": [],
-                    "limitations": "Short review window.",
-                },
-                "private raw archive recap",
-            )
-        )
-        interaction = self._interaction()
-
-        with patch(
-            "cogs.message_context.build_public_user_evaluation_embed",
-            side_effect=RuntimeError("renderer failure"),
-        ):
-            await cog._send_structured_analysis(
-                interaction,
-                evaluation_rows(),
-                kind="public_user",
-                title="Community Evaluation: Alice",
-                task="test",
-                request="test",
-                schema={},
-                timeframe_text="Jul 1 – Jul 14\n20 messages reviewed",
-                total_matching_count=20,
-                target_label="user=123",
-                timeframe_label="14d",
-                source_command="/context user",
-                task_type="public_context_user",
-                public_result=True,
-            )
-
-        payload = interaction.followup.send.await_args
-        self.assertTrue(payload.kwargs["ephemeral"])
-        self.assertIn("could not be generated", payload.args[0])
-        self.assertNotIn("private raw archive recap", str(payload))
 
 
 if __name__ == "__main__":

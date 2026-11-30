@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import discord
 
 from cogs.message_context import MessageContext
-from tests.community_fixtures import evaluation_rows, evaluation_data
+from tests.community_fixtures import evaluation_rows, contribution_evidence
 from utils.community_contribution import calculate_scorecard
 
 
@@ -105,18 +105,6 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.interaction.followup.send.await_args.kwargs['ephemeral'])
         self.assertEqual(self.guild.fetch_member.await_args_list[-1].args, (10,))
 
-    async def test_private_review_preview_rechecks_archive_access(self):
-        self.member.roles = []
-        await self.cog._send_evaluation_review(
-            self.interaction, evaluation_data(), evaluation_rows(), set(),
-            {'title': 'Community Evaluation: Member', 'timeframe_text': '30 days'},
-        )
-        payload = self.interaction.followup.send.await_args
-        self.assertTrue(payload.kwargs['ephemeral'])
-        self.assertNotIn('embed', payload.kwargs)
-        self.assertIn('no longer have access', payload.args[0])
-        self.destination.send.assert_not_awaited()
-
     async def test_two_embeds_are_sent_atomically_with_existing_access_checks(self):
         cards = [self.embed, discord.Embed(title='Community Contribution Score')]
         await self.cog._send_result(self.interaction, cards, public_result=True)
@@ -133,7 +121,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_matrix_image_is_attached_to_second_embed_in_both_delivery_paths(self):
         rows = evaluation_rows()
-        score = calculate_scorecard(evaluation_data(rows), rows, total_matching=28)
+        score = calculate_scorecard(contribution_evidence(rows), rows, total_matching=28)
         metadata = {'title': 'Community Evaluation: Member', 'timeframe_text': '90 days; 28 messages reviewed'}
         for destination in [None, self.destination]:
             with self.subTest(selected_destination=destination is not None):
@@ -157,7 +145,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_attach_files_uses_complete_text_rubric(self):
         rows = evaluation_rows()
-        score = calculate_scorecard(evaluation_data(rows), rows, total_matching=28)
+        score = calculate_scorecard(contribution_evidence(rows), rows, total_matching=28)
         metadata = {'title': 'Community Evaluation: Member', 'timeframe_text': '90 days'}
         self.bot_permissions.attach_files = False
         await self.cog._send_public_evaluation(self.interaction, self.embed, score, metadata, post_to=self.destination)
@@ -172,7 +160,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.interaction.app_permissions = discord.Permissions(attach_files=False)
         rows = evaluation_rows()
         await self.cog._send_public_evaluation(self.interaction, self.embed,
-            calculate_scorecard(evaluation_data(rows), rows, total_matching=28),
+            calculate_scorecard(contribution_evidence(rows), rows, total_matching=28),
             {'title': 'Community Evaluation: Member', 'timeframe_text': '90 days'})
         payload = self.interaction.followup.send.await_args.kwargs
         self.assertNotIn('files', payload)
@@ -183,7 +171,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         rows = evaluation_rows()
         with patch('cogs.message_context.render_community_matrix', side_effect=RuntimeError('font failure')):
             await self.cog._send_public_evaluation(self.interaction, self.embed,
-                calculate_scorecard(evaluation_data(rows), rows, total_matching=28),
+                calculate_scorecard(contribution_evidence(rows), rows, total_matching=28),
                 {'title': 'Community Evaluation: Member', 'timeframe_text': '90 days'})
         payload = self.interaction.followup.send.await_args.kwargs
         self.assertNotIn('files', payload)
@@ -195,7 +183,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(status=413, reason='Payload Too Large'), 'Image rejected'),
             SimpleNamespace(jump_url='https://discord.com/channels/42/100/1')]
         await self.cog._send_public_evaluation(self.interaction, self.embed,
-            calculate_scorecard(evaluation_data(rows), rows, total_matching=28),
+            calculate_scorecard(contribution_evidence(rows), rows, total_matching=28),
             {'title': 'Community Evaluation: Member', 'timeframe_text': '90 days'}, post_to=self.destination)
         first, second = self.destination.send.await_args_list
         self.assertIn('files', first.kwargs)
@@ -204,21 +192,15 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(second.kwargs['embeds'][1].image.url)
         self.assertEqual(self.destination.send.await_count, 2)
 
-    async def test_command_only_member_gets_two_cards_without_an_ai_score(self):
-        self.cog._synthesize_structured = AsyncMock()
-        await self.cog._send_structured_analysis(
-            self.interaction, [], kind='public_user', title='Community Evaluation: Member',
-            task='Evaluate', request='90d', schema={}, timeframe_text='90 days; 0 messages',
-            total_matching_count=0, target_label='user=15', timeframe_label='90d',
-            source_command='/context user', task_type='public_context_user',
-            public_result=True, post_to=self.destination,
-            command_usage='20 public command invocations observed. Rank checks: 20.',
+    async def test_empty_report_is_private_even_when_destination_is_selected(self):
+        self.cog._classify_contributions = AsyncMock()
+        await self.cog._send_contribution_report(
+            self.interaction, [], nearby={}, title="Community Evaluation: Member",
+            after="2026-11-01", before="2026-11-30", total_matching=0, post_to=self.destination,
         )
-        self.cog._synthesize_structured.assert_not_awaited()
-        cards = self.destination.send.await_args.kwargs['embeds']
-        self.assertEqual(len(cards), 2)
-        self.assertIn('Rank checks: 20', str(cards[0].to_dict()))
-        self.assertIn('Insufficient evidence', cards[1].description)
+        self.cog._classify_contributions.assert_not_awaited()
+        self.destination.send.assert_not_awaited()
+        self.assertTrue(self.interaction.followup.send.await_args.kwargs["ephemeral"])
 
     async def test_posting_requires_invoker_and_bot_channel_permissions(self):
         for actor, permission in (
@@ -263,7 +245,7 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.cog._staff_ai_cooldown = AsyncMock(return_value=False)
         self.cog._synthesize = AsyncMock(return_value='Neutral recap.')
         self.cog._synthesize_structured = AsyncMock(
-            return_value=(evaluation_data(), 'raw private recap')
+            return_value=({"summary": "Neutral recap."}, "raw private recap")
         )
         rows = [{
             'timestamp': '2026-11-25T00:00:00+00:00',
@@ -277,7 +259,8 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.cog._count_rows = AsyncMock(return_value=1)
         self.cog._evaluation_rows = AsyncMock(return_value=(rows, 1))
         self.cog._evaluation_nearby = AsyncMock(return_value={})
-        self.cog._command_usage_summary = AsyncMock(return_value="No public commands observed.")
+        self.cog._community_channel_ids = Mock(return_value={99})
+        self.cog._classify_contributions = AsyncMock(return_value=({}, {"1000"}, 0))
         source_channel = SimpleNamespace(id=99, name='general')
         cases = [
             ('search', {'query': 'Hello', 'channel': source_channel}),
@@ -324,17 +307,3 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.destination.send.assert_not_awaited()
                 self.assertTrue(self.interaction.followup.send.await_args.kwargs['ephemeral'])
-
-    async def test_public_user_fallback_stays_private_with_destination(self):
-        self.cog._synthesize_structured = AsyncMock(return_value=(None, 'private raw recap'))
-        await self.cog._send_structured_analysis(
-            self.interaction, evaluation_rows(), kind='public_user', title='Evaluation',
-            task='Evaluate', request='Today', schema={}, timeframe_text='Today',
-            total_matching_count=1, target_label='user=15', timeframe_label='24h',
-            source_command='/context user', task_type='public_context_user',
-            public_result=True, post_to=self.destination,
-        )
-        self.destination.send.assert_not_awaited()
-        payload = self.interaction.followup.send.await_args
-        self.assertTrue(payload.kwargs['ephemeral'])
-        self.assertNotIn('private raw recap', str(payload))
