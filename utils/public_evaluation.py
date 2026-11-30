@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict, deque
 
 from utils.community_contribution import CATEGORIES
@@ -131,7 +132,10 @@ def parse_evidence(text: str, source_ids: set[str]) -> dict:
     return data
 
 
-def pack_evidence(batches: list[dict], rows: list, max_chars: int) -> tuple[str, bool]:
+def pack_evidence(
+    batches: list[dict], rows: list, max_chars: int, *,
+    nearby: dict[str, list] | None = None,
+) -> tuple[str, bool]:
     """Fit final input locally, balancing categories and dates without another AI call."""
     by_id = {str(row["message_id"]): dict(row) for row in rows}
     buckets = defaultdict(deque)
@@ -142,6 +146,20 @@ def pack_evidence(batches: list[dict], rows: list, max_chars: int) -> tuple[str,
         for item in batch["observations"]:
             item = dict(item)
             item["dates"] = [by_id[mid]["timestamp"][:10] for mid in item["evidenceMessageIds"]]
+            if item["category"] == "concern":
+                context = []
+                for mid in item["evidenceMessageIds"]:
+                    for neighbor in (nearby or {}).get(mid, [])[:4]:
+                        text = redact_sensitive_text(neighbor["content"] or "")
+                        # Keep other authors anonymous, as in the extraction transcript.
+                        text = re.sub(r"<@!?\d+>|<@&\d+>", "[member]", text)
+                        context.append({
+                            "targetMessageId": mid,
+                            "speaker": "SAME MEMBER" if str(neighbor["author_id"]) == str(by_id[mid]["author_id"]) else "OTHER",
+                            "timestamp": neighbor["timestamp"], "text": text[:180],
+                        })
+                if context:
+                    item["nearbyContext"] = context
             identity = (item["category"], tuple(item["evidenceMessageIds"]))
             if identity in seen:
                 continue
@@ -184,6 +202,11 @@ def pack_evidence(batches: list[dict], rows: list, max_chars: int) -> tuple[str,
             payload["observations"].append(item)
             if len(dump()) > max_chars:
                 payload["observations"].pop()
+                if item["category"] == "concern":
+                    raise PublicEvaluationError(
+                        "The selected history has more conduct context than fits the configured AI input limit. "
+                        "Use a shorter timeframe or a source-channel filter. No evaluation was posted."
+                    )
                 condensed = True
             else:
                 progressed = True

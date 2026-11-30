@@ -94,6 +94,31 @@ class EvaluationArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater((datetime.fromisoformat(query['before'])-datetime.fromisoformat(query['after'])).days, 89)
         max_option = next(p for p in MessageContext.context_user.parameters if p.name == 'max_messages')
         self.assertEqual(max_option.max_value, 5000)
+        self.assertTrue(interaction.response.defer.await_args.kwargs['ephemeral'])
+        self.assertEqual(self.cog._send_structured_analysis.await_args.kwargs['context_bounds'],
+                         (query['after'], query['before']))
+
+    async def test_targeted_context_fetch_does_not_resample_flagged_messages(self):
+        rows = evaluation_rows(1041)
+        # The initial representative sample selects offsets 0,13,26,...;
+        # offset 1 is intentionally outside it.
+        target = rows[1]
+        await self.insert(target['message_id'], target['timestamp'])
+        reply_time = (datetime.fromisoformat(target['timestamp']) + timedelta(minutes=1)).isoformat()
+        await self.insert('reply', reply_time, author='456')
+        await self.insert('wrong-guild', reply_time, author='456', guild='77')
+        await self.insert('wrong-channel', reply_time, author='456', channel='100')
+        await self.insert('deleted-reply', reply_time, author='456', is_deleted=1)
+        await self.cog.db.commit()
+        nearby = await self.cog._evaluation_nearby(
+            42, rows, after=self.after, before=self.before,
+            anchor_ids={target['message_id']},
+        )
+        self.assertEqual([r['message_id'] for r in nearby[target['message_id']]], ['reply'])
+        self.assertEqual(await self.cog._evaluation_nearby(
+            42, rows, after=self.after, before=target['timestamp'],
+            anchor_ids={target['message_id']},
+        ), {})
 
 
 class EvaluationSynthesisTests(unittest.IsolatedAsyncioTestCase):

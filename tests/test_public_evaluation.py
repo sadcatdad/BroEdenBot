@@ -89,6 +89,22 @@ class PublicEvaluationValidationTests(unittest.TestCase):
         for quote in packed['quoteCandidates']:
             self.assertIn(quote['quote'], by_id[quote['messageId']]['content'])
 
+    def test_concern_context_is_anonymous_redacted_and_never_silently_dropped(self):
+        rows = evaluation_rows(2)
+        batch = {'observations': [{'category': 'concern', 'explanation': 'Needs context.',
+                 'concernType': 'isolated_disrespect', 'evidenceMessageIds': ['1001']}],
+                 'quoteMessageIds': []}
+        nearby = {'1001': [{'author_id': 'private-author-id', 'message_id': 'private-other-id',
+                  'timestamp': rows[1]['timestamp'], 'content': '<@123456789012345678> PASSWORD=supersecret'}]}
+        text, _ = pack_evidence([batch], rows, 3000, nearby=nearby)
+        context = json.loads(text)['observations'][0]['nearbyContext'][0]
+        self.assertEqual(context['speaker'], 'OTHER')
+        self.assertEqual(context['targetMessageId'], '1001')
+        for private in ['private-author-id', 'private-other-id', 'supersecret', '<@123456789012345678>']:
+            self.assertNotIn(private, text)
+        with self.assertRaisesRegex(PublicEvaluationError, 'more conduct context'):
+            pack_evidence([batch], rows, 60, nearby=nearby)
+
 
 class PublicEvaluationPipelineTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -220,6 +236,86 @@ class PublicEvaluationPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('incomplete rubric', payload.args[0])
         self.assertNotIn('Insufficient evidence', payload.args[0])
         self.assertNotIn('private raw text', str(payload))
+
+    async def test_flagged_message_outside_initial_sample_gets_context_before_final(self):
+        self.kwargs['context_bounds'] = ('2026-09-01', '2026-10-01')
+        neighbor = {'message_id': 'other-reply', 'author_id': '456',
+                    'timestamp': self.rows[1]['timestamp'],
+                    'content': 'We were joking together; all good.'}
+        self.cog._evaluation_nearby = AsyncMock(return_value={'1001': [neighbor]})
+        final_prompts = []
+        async def generate(**kwargs):
+            if kwargs['response_schema'] == EVIDENCE_SCHEMA:
+                return response(json.dumps({'observations': [{
+                    'category': 'concern', 'explanation': 'Possibly rude without context.',
+                    'concernType': 'isolated_disrespect', 'evidenceMessageIds': ['1001']}],
+                    'quoteMessageIds': []}))
+            final_prompts.append(kwargs['prompt'])
+            self.assertIn('We were joking together; all good.', kwargs['prompt'])
+            return response(json.dumps(evaluation_data(self.rows)))
+        with patch('cogs.message_context.generate_ai_response', side_effect=generate):
+            parsed, _ = await self.invoke()
+        call = self.cog._evaluation_nearby.await_args
+        self.assertEqual(call.args[0], 42)
+        self.assertEqual(call.kwargs, {'after': '2026-09-01', 'before': '2026-10-01',
+                                      'anchor_ids': {'1001'}})
+        self.assertEqual(parsed['_rubricCoverage']['contextAvailableIds'], ['1001'])
+        self.assertEqual(len(final_prompts), 1)  # No extra AI pass or automatic retry.
+
+    async def test_unresolved_review_is_private_and_preserves_useful_overview(self):
+        self.interaction.followup = SimpleNamespace(send=AsyncMock())
+        self.cog._send_public_evaluation = AsyncMock()
+        for kind, context_ids in [('isolated_disrespect', []),
+                                  ('persistent_harm', ['1000', '1007'])]:
+            with self.subTest(concern=kind):
+                # Include a second session for the persistent-harm case.
+                self.rows = evaluation_rows(28)
+                data = evaluation_data(self.rows)
+                data['contributionRubric']['conductIncidents'] = [{
+                    'type': kind, 'explanation': 'Unverified proposed concern.',
+                    'evidenceMessageIds': ['1000', '1007']}]
+                data['_rubricCoverage'] = {'reviewedIds': [r['message_id'] for r in self.rows],
+                                          'contextAvailableIds': context_ids}
+                self.cog._synthesize_structured = AsyncMock(return_value=(data, 'raw private recap'))
+                await self.cog._send_structured_analysis(self.interaction, self.rows,
+                    kind='public_user', title='Community Evaluation: Alice', task='Evaluate',
+                    request='30d', schema={}, timeframe_text='28 messages reviewed',
+                    total_matching_count=28, target_label='user=123', timeframe_label='30d',
+                    source_command='/context user', task_type='public_context_user',
+                    public_result=True, post_to=SimpleNamespace(id=100))
+                self.cog._send_public_evaluation.assert_not_awaited()
+                payload = self.interaction.followup.send.await_args
+                self.assertTrue(payload.kwargs['ephemeral'])
+                self.assertIn('No evaluation or numerical score was posted', payload.args[0])
+                preview = payload.kwargs['embed'].to_dict()
+                self.assertIn('Helpful in discussions.', str(preview))
+                self.assertIn('Welcomes newcomers.', str(preview))
+                self.assertIn('discord.com/channels/42/99/1000', str(preview))
+                self.assertNotIn('pending staff review', str(preview))
+                self.assertNotIn('raw private recap', str(payload))
+                self.assertEqual(data['summary'], 'Helpful in discussions.')
+
+    async def test_loaded_context_allows_minor_concern_to_be_scored_normally(self):
+        self.interaction.followup = SimpleNamespace(send=AsyncMock())
+        self.cog._send_public_evaluation = AsyncMock()
+        self.rows = evaluation_rows(28)
+        data = evaluation_data(self.rows)
+        data['contributionRubric']['conductIncidents'] = [{
+            'type': 'isolated_disrespect', 'explanation': 'One supported unaddressed attack.',
+            'evidenceMessageIds': ['1001']}]
+        data['_rubricCoverage'] = {'reviewedIds': [r['message_id'] for r in self.rows],
+                                  'contextAvailableIds': ['1001']}
+        self.cog._synthesize_structured = AsyncMock(return_value=(data, 'private recap'))
+        await self.cog._send_structured_analysis(self.interaction, self.rows,
+            kind='public_user', title='Community Evaluation: Alice', task='Evaluate', request='30d',
+            schema={}, timeframe_text='28 messages reviewed', total_matching_count=28,
+            target_label='user=123', timeframe_label='30d', source_command='/context user',
+            task_type='public_context_user', public_result=True)
+        self.cog._send_public_evaluation.assert_awaited_once()
+        score = self.cog._send_public_evaluation.await_args.args[2]
+        self.assertEqual(score.status, 'scored')
+        self.assertEqual(score.penalty, 3)
+        self.assertEqual(score.score, 90)
 
     async def test_full_2500_message_review_stays_within_final_input_budget(self):
         from datetime import datetime, timedelta

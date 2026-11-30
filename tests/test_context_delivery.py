@@ -83,6 +83,16 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('https://discord.com/channels/42/100/1', confirmation.args[0])
         self.assertNotIn('embed', confirmation.kwargs)
 
+    async def test_public_default_finishes_private_defer_before_public_followup(self):
+        self.interaction.response.type = discord.InteractionResponseType.deferred_channel_message
+        self.interaction.edit_original_response = AsyncMock()
+        order = []
+        self.interaction.edit_original_response.side_effect = lambda **kwargs: order.append('private')
+        self.interaction.followup.send.side_effect = lambda **kwargs: order.append('public')
+        await self.cog._send_result(self.interaction, self.embed, public_result=True)
+        self.assertEqual(order, ['private', 'public'])
+        self.assertFalse(self.interaction.followup.send.await_args.kwargs['ephemeral'])
+
     async def test_permissions_and_membership_are_reloaded_before_posting(self):
         self.assertTrue(await self.cog._check_post_to(self.interaction, self.destination))
         # Access removed after the preflight check, while the AI is running.
@@ -94,6 +104,18 @@ class ContextDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('no longer have access', self.interaction.followup.send.await_args.args[0])
         self.assertTrue(self.interaction.followup.send.await_args.kwargs['ephemeral'])
         self.assertEqual(self.guild.fetch_member.await_args_list[-1].args, (10,))
+
+    async def test_private_review_preview_rechecks_archive_access(self):
+        self.member.roles = []
+        await self.cog._send_evaluation_review(
+            self.interaction, evaluation_data(), evaluation_rows(), set(),
+            {'title': 'Community Evaluation: Member', 'timeframe_text': '30 days'},
+        )
+        payload = self.interaction.followup.send.await_args
+        self.assertTrue(payload.kwargs['ephemeral'])
+        self.assertNotIn('embed', payload.kwargs)
+        self.assertIn('no longer have access', payload.args[0])
+        self.destination.send.assert_not_awaited()
 
     async def test_two_embeds_are_sent_atomically_with_existing_access_checks(self):
         cards = [self.embed, discord.Embed(title='Community Contribution Score')]

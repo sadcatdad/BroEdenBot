@@ -686,8 +686,11 @@ The shared AI framework lives in `utils/ai_config.py`, `utils/ai_costs.py`,
 
 - Model tiers are `fast`, `default`, and `advanced`. `advanced` falls back to
   `default` unless `AI_ENABLE_ADVANCED_MODEL=true`.
-- Gemini 2.5 Flash remains the default model. Flash-Lite is available as the
-  fast tier for cheaper/simple future tasks.
+- Gemini 2.5 Flash remains the default model. Gemini 3.1 Flash-Lite is the
+  fast tier, including `/context user` history-evidence extraction. Its text
+  budget estimates use $0.25 per million input tokens and $1.50 per million
+  output tokens, including thinking tokens, using [Google's published
+  rates](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite).
 - Requests are checked against daily and monthly budget limits before calling
   Gemini. The preflight check estimates worst-case cost from prompt size and
   configured output limit, including response-schema input. Concurrent requests
@@ -713,6 +716,21 @@ The shared AI framework lives in `utils/ai_config.py`, `utils/ai_costs.py`,
 `/ai test` sends a tiny private framework request through the default tier and
 reports model, token usage, estimated cost, and daily/monthly spend. `/ai
 status` reports configuration and budget totals without showing secrets.
+
+For `/context user`, history extraction uses `AI_MODEL_FAST` and the final
+rubric uses `AI_MODEL_DEFAULT`; changing `MESSAGE_CONTEXT_MODEL` does not
+change these shared-framework routes. A successful default-tier `/ai test`
+does not establish that the fast tier works. If history review reports a
+missing model, check the tier named in the response and the model in usage
+logs. On the self-hosted server, replace an unavailable fast model with
+`AI_MODEL_FAST=gemini-3.1-flash-lite` in `~/broedenbot/service.env`, then run
+`bebotrestart` from Mac Terminal to recreate the app and load the change.
+Existing explicit environment values override code defaults, so deploying a
+new default alone does not correct an existing `service.env` value. A plain
+Docker restart retains the old container environment. Model lists can include
+an endpoint that rejects generation for the configured key; verify a small
+structured request as well. Model failures record zero cost, stop remaining
+history requests, and never publish a member score.
 
 `/ai kb import` accepts pasted text or a `.txt`, `.md`, or `.markdown`
 attachment, chunks it, and replaces any existing source with the same name.
@@ -800,7 +818,11 @@ Markdown is escaped, and only Discord message URLs become jump links.
   supported conduct deductions`, with five category ratings (connection 10,
   inclusion 7, support 6, initiative 4, constructive conduct 3), conduct ceilings,
   confidence, and reviewed/available coverage. Insufficient evidence or serious
-  concerns withhold a numerical judgment. Direct evidence is required for
+  concerns withhold a numerical judgment. A result requiring conduct review
+  stays private: the invoker receives the available overview, the reason the
+  score is withheld, and source-message links instead of a blank channel card.
+  Current archive access is rechecked before delivering that preview.
+  Direct evidence is required for
   ratings and growth opportunities; neither missing VC activity nor concise,
   GIF, personal-sharing, or appropriate NSFW participation is misconduct.
   Up to five verbatim target quotes have their metadata verified against source
@@ -833,6 +855,19 @@ verified evidence batches are held in a bounded in-memory cache for 20 minutes,
 so a final-response retry can reuse them; edited source text/context changes
 the cache key. Only one evaluation per member runs at a time. No budget cap is
 raised or bypassed. See [message-context troubleshooting](docs/message-context.md).
+
+Nearby conversations are initially sampled. After evidence extraction, the bot
+also retrieves context specifically for flagged target messages outside that
+sample, bounded to 160 anchors in the same server, channel, timeframe, and
+archive exclusions. The final assessment reconsiders preliminary flags using
+that context; another member's words never become target evidence or quotes.
+This adds local archive reads without an extra AI generation pass. Conduct
+context that cannot fit the configured input cap returns a private scope error
+instead of silently dropping it to produce a score. A minor flag without
+available context or an unresolved serious concern still withholds the score,
+but no placeholder evaluation is posted. Evaluation commands defer privately;
+only completed publishable evaluations become channel posts. These code
+changes require deployment with `bebotdeploy`, not only `bebotrestart`.
 
 With message-context tracking enabled, new command observations are recorded
 in `message_context_command_usage` in the same database. Own command invocation
@@ -1904,7 +1939,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `AUDIT_LOG_THREAD_ID` | Optional existing thread for selected mention-safe leaderboard audit events. |
 | `GEMINI_API_KEY` | Gemini API key used by `/ask`, `/staffai`, `/context`, and ModAI. |
 | `AI_ENABLED` | Enables shared AI framework calls when `true`. Missing `GEMINI_API_KEY` still disables framework calls. Defaults to `true`. |
-| `AI_MODEL_FAST` | Fast/cheap framework model tier. Defaults to `gemini-2.5-flash-lite`. |
+| `AI_MODEL_FAST` | Fast/cheap framework model tier, including `/context user` history extraction. Defaults to `gemini-3.1-flash-lite`. Explicit runtime values override this default. |
 | `AI_MODEL_DEFAULT` | Default framework model tier. Defaults to `gemini-2.5-flash`. |
 | `AI_MODEL_ADVANCED` | Advanced framework model tier. Defaults to `gemini-3-flash-preview`. |
 | `AI_ENABLE_ADVANCED_MODEL` | Allows the advanced tier when `true`; otherwise advanced requests fall back to default. Defaults to `false`. |

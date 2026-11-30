@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 
 
-DEFAULT_FAST_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_FAST_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_MODEL = "gemini-2.5-flash"
 DEFAULT_ADVANCED_MODEL = "gemini-3-flash-preview"
 

@@ -161,6 +161,35 @@ raw exception messages, archived text and credentials are never included.
 The evidence schema uses the non-empty enum option `none` for positive
 observations' concern type; an empty string enum option is rejected by Gemini.
 
+The initial nearby-context sample is not treated as complete coverage. Once
+history batches identify concerns, the bot fetches nearby messages for those
+specific target IDs (up to 160 anchors) within the original server, source
+channel, timeframe, deletion/bot filters, and channel exclusions. That context
+is passed to the final assessment without an extra AI call. Preliminary flags
+must be reassessed with it; other-member context remains anonymous and cannot
+be quoted or scored as the target. If required conduct context cannot fit the
+input cap, the command privately requests a narrower scope rather than dropping
+the concern from the assessment.
+
+A remaining context gap for a proposed incident or a serious concern still
+withholds numerical judgment. It does not erase the useful overview and post
+empty cards. Instead, after rechecking the invoker's archive access, the bot
+sends a private preview with the overview, the reason review is needed, and
+verified target-message links. No evaluation is posted to `post_to` or the
+invoking channel in this case. All evaluation work defers privately; only a
+completed publishable result is sent publicly. Deploy this code with
+`bebotdeploy`; `bebotrestart` only reloads the currently deployed image.
+
+Public history extraction uses `AI_MODEL_FAST` (default
+`gemini-3.1-flash-lite`), and final rubric generation uses `AI_MODEL_DEFAULT`.
+`MESSAGE_CONTEXT_MODEL` does not select these shared-framework models. A
+missing-model response names the relevant tier setting. If an existing server
+still configures the unavailable `gemini-2.5-flash-lite`, replace
+`AI_MODEL_FAST` in `~/broedenbot/service.env` and run `bebotrestart` from Mac
+Terminal to recreate the app with the new environment. Deploying a changed
+code default does not replace an explicit runtime value. `/ai test` checks the
+default tier, so a passing test alone does not verify history extraction.
+
 Up to 128 verified evidence batches are retained only in bot memory for 20
 minutes. Retrying an identical source selection after final generation fails
 reuses completed batches; updated message text or nearby context invalidates

@@ -639,6 +639,14 @@ async def generate_ai_response(
             getattr(exc, "status", None),
             metadata or {},
         )
+        failure_kind = _failure_kind(exc)
+        error_message = _friendly_error(exc)
+        if failure_kind == "model_not_found":
+            setting = {"fast": "AI_MODEL_FAST", "default": "AI_MODEL_DEFAULT",
+                       "advanced": "AI_MODEL_ADVANCED"}[tier]
+            error_message += (
+                f" Check {setting} in the bot's runtime configuration and reload it."
+            )
         result = AIResult(
             ok=False,
             text=None,
@@ -646,8 +654,8 @@ async def generate_ai_response(
             tier_used=tier,
             usage=AITokenUsage(input_tokens, 0, input_tokens, True),
             estimated_cost_usd=0.0,
-            error=_friendly_error(exc),
-            failure_kind=_failure_kind(exc),
+            error=error_message,
+            failure_kind=failure_kind,
         )
 
     await log_ai_usage(

@@ -12,6 +12,10 @@ DEFAULT_PRICING = {
 }
 
 MODEL_PRICING = {
+    "gemini-3.1-flash-lite": {
+        "input_per_million_usd": 0.25,
+        "output_per_million_usd": 1.50,
+    },
     "gemini-2.5-flash-lite": {
         "input_per_million_usd": 0.10,
         "output_per_million_usd": 0.40,

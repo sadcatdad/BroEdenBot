@@ -23,6 +23,13 @@ from utils.ai_service import (
 
 
 class AIConfigTests(unittest.TestCase):
+    def test_fast_tier_defaults_to_supported_stable_model_but_honors_overrides(self):
+        with patch.dict(os.environ, {"AI_MODEL_FAST": ""}):
+            model, tier = select_ai_model("fast")
+        self.assertEqual((model, tier), ("gemini-3.1-flash-lite", "fast"))
+        with patch.dict(os.environ, {"AI_MODEL_FAST": "custom-fast-model"}):
+            self.assertEqual(select_ai_model("fast"), ("custom-fast-model", "fast"))
+
     def test_ai_config_parses_booleans_numbers_and_defaults(self):
         with patch.dict(
             os.environ,
@@ -66,6 +73,12 @@ class AIConfigTests(unittest.TestCase):
 
 
 class AICostTests(unittest.TestCase):
+    def test_replacement_fast_model_has_explicit_budget_pricing(self):
+        self.assertEqual(estimate_ai_cost_usd(
+            model="gemini-3.1-flash-lite", input_tokens=1_000_000,
+            output_tokens=1_000_000,
+        ), 1.75)
+
     def test_token_estimate_and_cost_are_stable(self):
         self.assertEqual(estimate_tokens_from_text("abcd"), 1)
         self.assertEqual(estimate_tokens_from_text("abcde"), 2)
@@ -221,6 +234,38 @@ class AIProviderAccountingTests(unittest.IsolatedAsyncioTestCase):
         cursor = await self.connection.execute('SELECT error_message FROM ai_usage_logs')
         self.assertNotIn(secret, str(await cursor.fetchall()))
         await cursor.close()
+
+    async def test_missing_fast_model_identifies_the_setting_and_keeps_error_private(self):
+        from google.genai import errors
+        self.generate.side_effect = errors.ClientError(404, {"error": {
+            "code": 404, "status": "NOT_FOUND", "message": "private provider details"
+        }})
+        with patch.dict(os.environ, {"AI_MODEL_FAST": "unavailable-fast-model"}):
+            result = await generate_ai_response(
+                task_type="public_context_user", prompt="Synthetic history batch",
+                requested_tier="fast", sensitive_content=True, db=self.connection,
+            )
+        self.assertEqual(result.failure_kind, "model_not_found")
+        self.assertIn("AI_MODEL_FAST", result.error)
+        self.assertNotIn("private provider details", result.error)
+        self.generate.assert_awaited_once()
+        self.assertEqual(await get_daily_ai_usage_usd(self.connection), 0)
+
+    async def test_replacement_fast_model_passes_schema_through_shared_service(self):
+        from utils.public_evaluation import EVIDENCE_SCHEMA
+        with patch.dict(os.environ, {"AI_MODEL_FAST": "gemini-3.1-flash-lite"}):
+            result = await generate_ai_response(
+                task_type="public_context_user", prompt="Synthetic history batch",
+                requested_tier="fast", response_schema=EVIDENCE_SCHEMA,
+                sensitive_content=True, db=self.connection,
+            )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.model_used, "gemini-3.1-flash-lite")
+        self.assertEqual(result.tier_used, "fast")
+        sent = self.generate.await_args.kwargs
+        self.assertEqual(sent["model"], "gemini-3.1-flash-lite")
+        self.assertEqual(sent["config"].response_mime_type, "application/json")
+        self.assertIsNotNone(sent["config"].response_schema)
 
     async def test_client_initialization_failure_is_distinguished_from_provider_failure(self):
         self.client_patch.stop()

@@ -586,6 +586,13 @@ class MessageContext(commands.Cog):
                 permissions = getattr(interaction, "app_permissions", None)
                 if files and permissions is not None and not permissions.attach_files:
                     raise ContextAttachmentUnavailable("Attach Files is unavailable in this channel.")
+                if public_result and getattr(getattr(interaction, "response", None), "type", None) == discord.InteractionResponseType.deferred_channel_message:
+                    # Consume the private deferred reply before a public webhook
+                    # follow-up; the first follow-up otherwise inherits its flags.
+                    await interaction.edit_original_response(
+                        content="Evaluation complete. Posting the result in this channel.",
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
                 await interaction.followup.send(
                     **payload, ephemeral=not public_result,
                     allowed_mentions=discord.AllowedMentions.none(),
@@ -1188,16 +1195,23 @@ class MessageContext(commands.Cog):
         return sorted(rows, key=lambda row: (row["timestamp"], row["message_id"])), int(count[0]["total"])
 
     async def _evaluation_nearby(self, guild_id: int, rows: list, *,
-                                 after: str, before: str) -> dict[str, list]:
+                                 after: str, before: str,
+                                 anchor_ids: Optional[set[str]] = None) -> dict[str, list]:
         """Enrich a bounded mix of representative/ambiguous exchanges, same scope."""
         if not rows:
             return {}
-        stride = max(1, len(rows) // 80)
-        anchors = {str(row["message_id"]): row for row in rows[::stride][:80]}
-        pattern = re.compile(r"\b(stop|sorry|jok\w*|respect\w*|boundar\w*|uncomfortable|shut)\b", re.I)
-        candidates = [row for row in rows if pattern.search(str(row["content"] or ""))]
-        stride = max(1, len(candidates) // 80)
-        anchors.update({str(row["message_id"]): row for row in candidates[::stride][:80]})
+        if anchor_ids is not None:
+            # Flagged messages must not be lost to the representative sample.
+            anchors = {str(row["message_id"]): row for row in rows
+                       if str(row["message_id"]) in anchor_ids}
+            anchors = dict(list(anchors.items())[:160])
+        else:
+            stride = max(1, len(rows) // 80)
+            anchors = {str(row["message_id"]): row for row in rows[::stride][:80]}
+            pattern = re.compile(r"\b(stop|sorry|jok\w*|respect\w*|boundar\w*|uncomfortable|shut)\b", re.I)
+            candidates = [row for row in rows if pattern.search(str(row["content"] or ""))]
+            stride = max(1, len(candidates) // 80)
+            anchors.update({str(row["message_id"]): row for row in candidates[::stride][:80]})
         values = list(anchors.values())
         result = {}
         for offset in range(0, len(values), 40):
@@ -1470,6 +1484,7 @@ final Source coverage section. Do not overclaim.
         include_links: bool, interaction: discord.Interaction, source_command: str,
         task_type: str, system_instruction: str, format_rules: str,
         nearby: Optional[dict[str, list]],
+        context_bounds: Optional[tuple[str, str]] = None,
     ) -> tuple[dict, str]:
         """Cache validated evidence, bound the final input, publish only complete JSON."""
         run_key = (interaction.guild_id, str(rows[0]["author_id"]))
@@ -1580,19 +1595,38 @@ final Source coverage section. Do not overclaim.
                 raise PublicEvaluationError(provider_failure + " No member score was published.")
             if not successful:
                 raise PublicEvaluationError("The history review could not be completed. No member score was published. Please try again later.")
+            final_context = dict(nearby or {})
+            concern_ids = {
+                mid for batch in successful for item in batch["observations"]
+                if item["category"] == "concern" for mid in item["evidenceMessageIds"]
+            }
+            if concern_ids and context_bounds is not None:
+                # The initial nearby sample covers only a fraction of a large
+                # archive. Resolve actual flagged evidence before judging it.
+                extra = await self._evaluation_nearby(
+                    interaction.guild_id, rows, after=context_bounds[0],
+                    before=context_bounds[1], anchor_ids=concern_ids - final_context.keys(),
+                )
+                final_context.update(extra)
             prefix = (f"Task: {task}\nRequest: {request}\nCoverage: {self._coverage(rows)}\n"
                       f"Successful batches: {len(successful)}/{len(chunks)}.\n"
                       "Use compact evidence to complete ALL five rubric categories and all required fields. "
                       "Every evidence ID must be a TARGET source ID. Dates describe their actual source messages. "
                       "Choose quotations only from quoteCandidates, copying their text/metadata exactly. "
                       "An empty observations list means no positive bonus is established, not misconduct.\n")
+            prefix += (
+                "Concern observations are preliminary candidates, not confirmed incidents. "
+                "Reassess them using nearbyContext before including any conductIncidents. "
+                "OTHER context must never be quoted, scored, or used as TARGET evidence. "
+                "Missing surrounding context is a coverage limitation, not proof of misconduct.\n"
+            )
             suffix = "\nReturn complete JSON only.\n" + format_rules
             # Include schema overhead and a buffer in the configured input cap.
             room = (config.token_limits.max_input_tokens * 4 - len(system_instruction) - len(prefix)
                     - len(suffix) - len(json.dumps(schema)) - 1_024)
             if room < 2_000:
                 raise PublicEvaluationError("The configured AI input limit is too small for the rubric. Increase AI_MAX_INPUT_TOKENS before retrying.")
-            evidence_text, condensed = pack_evidence(successful, rows, room)
+            evidence_text, condensed = pack_evidence(successful, rows, room, nearby=final_context)
             result = await asyncio.wait_for(generate_ai_response(
                 task_type=task_type, prompt=prefix + evidence_text + suffix,
                 system_instruction=system_instruction, requested_tier="default",
@@ -1622,7 +1656,14 @@ final Source coverage section. Do not overclaim.
                 ) from None
             parsed["_rubricCoverage"] = {"reviewedIds": sorted(reviewed_ids),
                 "failedChunks": len(chunks) - len(successful), "evidenceCondensed": condensed,
-                "cachedBatches": len(cached)}
+                "cachedBatches": len(cached),
+                # Only count newly loaded context actually retained in final input.
+                "contextAvailableIds": sorted({
+                    item["targetMessageId"]
+                    for observation in json.loads(evidence_text)["observations"]
+                    for item in observation.get("nearbyContext", [])
+                    if item["speaker"] == "OTHER"
+                })}
             return parsed, result.text
         finally:
             self._active_public_evaluations.discard(run_key)
@@ -1643,6 +1684,7 @@ final Source coverage section. Do not overclaim.
         public_result: bool = False,
         format_rules: str = JSON_FORMAT_RULES,
         nearby: Optional[dict[str, list]] = None,
+        context_bounds: Optional[tuple[str, str]] = None,
     ) -> tuple[Optional[dict], str]:
         """Runs the same chunked-recap pipeline as `_synthesize`, but asks for
         a structured JSON object on the final call. Each Gemini call gets its
@@ -1657,6 +1699,7 @@ final Source coverage section. Do not overclaim.
                 rows, task=task, request=request, schema=schema, include_links=include_links,
                 interaction=interaction, source_command=source_command, task_type=task_type,
                 system_instruction=system_instruction, format_rules=format_rules, nearby=nearby,
+                context_bounds=context_bounds,
             )
         chunks = self._chunks(rows, include_links=include_links, nearby=(nearby or {}) if public_result else None)
         partials: list[str] = []
@@ -1885,6 +1928,59 @@ Return a single JSON object that matches the required schema exactly.
                 return False
         return True
 
+    async def _send_evaluation_review(
+        self, interaction: discord.Interaction, parsed: dict, rows: list,
+        available_context: set[str], metadata: dict,
+    ) -> None:
+        """Keep an unresolved assessment useful to its authorized invoker only."""
+        guild = getattr(interaction, "guild", None)
+        if guild is not None:
+            try:
+                member = await guild.fetch_member(interaction.user.id)
+                if not self._has_access(interaction, member):
+                    await interaction.followup.send(
+                        "You no longer have access to the private message context archive.", ephemeral=True,
+                    )
+                    return
+            except discord.HTTPException:
+                await interaction.followup.send(
+                    "I could not verify your archive access. No evaluation was posted.", ephemeral=True,
+                )
+                return
+        by_id = {str(row["message_id"]): row for row in rows}
+        incidents = parsed["contributionRubric"]["conductIncidents"]
+        cited = {mid for item in incidents for mid in item["evidenceMessageIds"] if mid in by_id}
+        missing = cited - available_context
+        serious = any(item["type"] in ("persistent_harm", "serious_review")
+                      and any(mid in by_id for mid in item["evidenceMessageIds"])
+                      for item in incidents)
+        reasons = []
+        if missing:
+            reasons.append(f"Surrounding conversation was unavailable for {len(missing)} cited message(s).")
+        if serious:
+            reasons.append("An AI-proposed serious conduct concern needs staff review; it is not a confirmed finding.")
+        preview = build_public_user_evaluation_embed(parsed, metadata)
+        preview.add_field(name="Why the score is withheld", value="\n".join(reasons) or
+                          "A proposed conduct assessment could not be verified.", inline=False)
+        links = []
+        for mid in sorted(cited):
+            url = safe_discord_jump_url(by_id[mid]["jump_url"])
+            if url:
+                links.append(f"[Review source message]({url})")
+            if len(links) == 5:
+                break
+        if links:
+            preview.add_field(name="Messages needing review", value="\n".join(links), inline=False)
+        logger.info("Public evaluation withheld: cited=%s missing_context=%s serious_review=%s",
+                    len(cited), len(missing), serious)
+        await interaction.followup.send(
+            "The history review completed, but its conduct assessment needs review. "
+            "No evaluation or numerical score was posted to a channel. "
+            "This overview is a private preview.",
+            embed=truncate_embed(preview), ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
     async def _send_structured_analysis(
         self,
         interaction: discord.Interaction,
@@ -1910,6 +2006,7 @@ Return a single JSON object that matches the required schema exactly.
         format_rules: str = JSON_FORMAT_RULES,
         nearby: Optional[dict[str, list]] = None,
         command_usage: Optional[str] = None,
+        context_bounds: Optional[tuple[str, str]] = None,
     ) -> None:
         if not rows:
             if kind == "public_user" and command_usage and not command_usage.startswith("No public"):
@@ -1950,6 +2047,7 @@ Return a single JSON object that matches the required schema exactly.
                     public_result=public_result,
                     format_rules=format_rules,
                     nearby=nearby,
+                    context_bounds=context_bounds,
                 ),
                 timeout=outer_timeout,
             )
@@ -2012,6 +2110,7 @@ Return a single JSON object that matches the required schema exactly.
                         str(mid) for mid, neighbors in (nearby or {}).items()
                         if any(str(neighbor["author_id"]) != target_id for neighbor in neighbors)
                     }
+                    available_context.update(coverage.get("contextAvailableIds", []))
                     scorecard = calculate_scorecard(
                         parsed, reviewed_rows, total_matching=total_matching_count,
                         failed_chunks=coverage.get("failedChunks", 0),
@@ -2022,9 +2121,10 @@ Return a single JSON object that matches the required schema exactly.
                             confidence="Medium" if scorecard.confidence == "High" else scorecard.confidence,
                             explanation=scorecard.explanation + " Selected evidence was condensed across the processed history.")
                     if scorecard.status == "review_required":
-                        parsed = {"summary": "A complete public evaluation is unavailable pending staff review.",
-                                  "strengths": [], "growthOpportunities": [], "contextQuotes": [],
-                                  "limitations": "No numerical judgment has been published."}
+                        await self._send_evaluation_review(
+                            interaction, parsed, reviewed_rows, available_context, metadata,
+                        )
+                        return
                     if coverage.get("failedChunks"):
                         metadata["timeframe_text"] += f"\n{len(reviewed_rows):,} messages processed; {coverage['failedChunks']} AI batches failed."
                     embed = build_public_user_evaluation_embed(parsed, metadata)
@@ -2462,7 +2562,7 @@ Return a single JSON object that matches the required schema exactly.
         # The authorized staff member initiates the command, but a successful
         # evaluation is intentionally posted to the channel for everyone.
         # Invalid/no-data/failure responses remain private.
-        await interaction.response.defer(ephemeral=post_to is not None, thinking=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         if not await self._check_post_to(interaction, post_to):
             return
         if getattr(user, "bot", False):
@@ -2514,6 +2614,7 @@ Return a single JSON object that matches the required schema exactly.
             empty_message="No matching messages found for that user/timeframe.",
             public_result=True,
             nearby=nearby,
+            context_bounds=(after_value, before_value),
             command_usage=command_usage,
             system_instruction=PUBLIC_EVALUATION_SYSTEM_INSTRUCTION,
             format_rules=PUBLIC_EVALUATION_JSON_FORMAT_RULES,
