@@ -70,6 +70,7 @@ PERMISSIONS = (
     PermissionDefinition("bot.restart", "Operations", "Restart services", "Restart the bot or dashboard service."),
     PermissionDefinition("automations.view", "Operations", "View automations", "Read Discord rules, revision history and dry-run results."),
     PermissionDefinition("automations.manage", "Operations", "Manage automations", "Create, edit, activate and archive rules that can perform Discord actions."),
+    PermissionDefinition("verification.manage", "Operations", "Configure Member Verification", "Choose verification staff, ticket scope, role changes and welcome messages."),
     PermissionDefinition("reminders.view", "Operations", "View reminders", "Read reminder and delivery status."),
     PermissionDefinition("reminders.manage", "Operations", "Manage reminders", "Queue reminder retries, cancellation, or archival."),
     PermissionDefinition("voice.view", "Monitor", "View voice feature", "Read voice-stat and VC XP feature configuration."),
@@ -420,6 +421,11 @@ def initialize_rbac_schema() -> None:
                 """,
                 (full_admin_migration, now),
             )
+        verification_migration = "2026_12_member_verification"
+        if connection.execute("SELECT 1 FROM dashboard_rbac_migrations WHERE migration_key=?", (verification_migration,)).fetchone() is None:
+            connection.execute("""INSERT OR IGNORE INTO dashboard_role_permissions(role_id, permission_key)
+                SELECT id, 'verification.manage' FROM dashboard_roles WHERE role_key IN ('owner', 'administrator')""")
+            connection.execute("INSERT INTO dashboard_rbac_migrations VALUES (?,?)", (verification_migration, now))
         member_baseline_migration = "2026_07_member_view_baseline"
         if connection.execute(
             "SELECT 1 FROM dashboard_rbac_migrations WHERE migration_key = ?",

@@ -140,7 +140,7 @@
         </div>
         {% endif %}
 
-        {% if can('operations.view') or can('reminders.view') or can('automations.view') %}
+        {% if can('operations.view') or can('reminders.view') or can('automations.view') or can('verification.manage') %}
         <div class="nav-group">
           <p class="nav-group-label">Operations</p>
           {% if can('operations.view') %}
@@ -153,6 +153,12 @@
           <a class="nav-item {{ 'active' if current_path == '/automations' else '' }}" href="{{ url_for('automations_page') }}" {% if current_path == '/automations' %}aria-current="page"{% endif %}>
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 9-12h-6l1-8Z"/></svg>
             <span>Automations</span>
+          </a>
+          {% endif %}
+          {% if can('verification.manage') %}
+          <a class="nav-item {{ 'active' if current_path == '/operations/verification' else '' }}" href="{{ url_for('member_verification_page') }}" {% if current_path == '/operations/verification' %}aria-current="page"{% endif %}>
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Zm-4-10 3 3 5-6"/></svg>
+            <span>Member Verification</span>
           </a>
           {% endif %}
           {% if can('reminders.view') %}

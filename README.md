@@ -23,6 +23,7 @@ For a module-by-module architecture and reliability map, see
 | Feature | Who can use it |
 | --- | --- |
 | `/ask` | All server members |
+| `/verify <user>` | Staff with a configured Discord role in an approved verification ticket channel or thread |
 | `/knowledge sources add`, `/knowledge sources list`, `/knowledge sources remove`, `/knowledge sources sync` | Administrators or members with **Manage Server** |
 | `/bot help`, `/bot status`, `/bot logs`, `/bot restart`, `/bot deploy` | Users listed in `BOT_OWNER_USER_IDS`; administrators only when `BOT_OWNER_ALLOW_ADMINS=true` |
 | `/ai test`, `/ai status`, `/ai kb` commands | Users listed in `BOT_OWNER_USER_IDS`; administrators only when `BOT_OWNER_ALLOW_ADMINS=true` |
@@ -134,6 +135,63 @@ the Discord attachment link; the temporary database bytes are cleared when the
 action finishes. Full setup,
 permissions, migration, validation, and recovery guidance is
 in [`docs/events.md`](docs/events.md).
+
+## Member Verification in The Garden
+
+Open **The Garden → Operations → Member Verification**. Owner and Administrator
+can configure it by default. Delegate configuration with the
+`verification.manage` capability if needed. Add `member_verification` to an
+explicit `ENABLED_MODULES` list and restart the self-hosted bot to register
+`/verify`. The feature starts off until enabled in The Garden.
+
+1. Choose the staff roles that can run `/verify` and the verification ticket
+   channels or categories. For Bro Eden, choose **Scouts - Staff** and
+   **Rangers - Staff** if both teams should verify. Use **Settings → Discord** to
+   refresh the server metadata if choices are missing.
+2. Customize the ticket message and select the roles to grant and remove. The
+   MEE6 setup grants **Verified** and removes **Unverified**, **Pending Verify**,
+   and **NSFW Quiz Bonus**. The bot needs **Manage Roles** and a role above the
+   selected member and the roles it changes. Staff must also be above the
+   member and the roles changed unless they own the server.
+3. Select **#arrivals** as the welcome channel and **Welcome Hug** as its ping
+   role. The bot needs **View Channel**, **Send Messages**, and **Embed Links**
+   there. Make **Welcome Hug** mentionable or grant the bot **Mention @everyone,
+   @here, and All Roles** in **#arrivals**. The welcome allows notifications for
+   only the selected member and welcome role, subject to recipients’ Discord
+   notification settings. Keep `{user}` and `{welcome_role}` in the welcome text.
+4. Set the **Getting Started** heading, add the channels and their descriptions
+   in the order they should appear, and check the preview. The preview stays in
+   The Garden. Enable and save when ready. The ticket template also accepts
+   `{user}` and `{staff}`. Both templates support `{role}` for the first grant
+   and `{roles}` for all grants.
+
+The existing Bro Eden welcome uses this guide order.
+
+| Channel | Description |
+| --- | --- |
+| **rules** | follow or get banned |
+| **roles** | customize your profile! |
+| **intros** | tell us about yourself `<a:b_lovetaps:1279586435619356805>` |
+| **selfies** | don't be shy `<:a_yesh:1322165299369476139>` |
+| **server-guides** | BRO EDEN 101! |
+| **twilight-lounge** | general chat (sfw topics) |
+| **midnight-bar** | general chat (nsfw topics) |
+| **vc-guide** | explore our voice channels 🔊 |
+
+Once the new workflow is confirmed, disable the MEE6 command so staff can find
+the BroEdenBot version of `/verify` easily.
+
+Staff run `/verify user:<member>` in that member’s own ticket. The bot checks the
+member can see the ticket and belongs to it if it is a private Discord thread.
+Third-party ticket ownership still needs staff confirmation. The bot checks
+the welcome destination and role-ping permission, sends the ticket message,
+updates roles, and posts the welcome and guide together. The command gives staff
+an ephemeral status or a link to the welcome. If a step fails after the ticket
+message, correct the reported issue and rerun in the original ticket. Recorded
+steps are skipped and unfinished steps use the current settings. A completed
+verification is recorded once per server membership. A member who rejoins can
+be verified again. The journal stores IDs and delivery progress, and does not
+copy ticket content into The Garden or the public announcement.
 
 ## Automations in The Garden
 
@@ -1842,7 +1900,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | Variable | Purpose |
 | --- | --- |
 | `DISCORD_TOKEN` | Discord bot token. Required. |
-| `ENABLED_MODULES` | Optional comma/space-separated module gate. Keep existing values and add `automations,bumps,events,reminders,streaks,stats,visual`; blank loads every cog. `events` requires `reminders`; `visual` enables Discord-backed Asset Library storage. |
+| `ENABLED_MODULES` | Optional comma/space-separated module gate. Keep existing values and add `automations,bumps,events,member_verification,reminders,streaks,stats,visual`; blank loads every cog. `events` requires `reminders`; `visual` enables Discord-backed Asset Library storage. |
 | `BOT_OWNER_USER_IDS` | Comma-separated Discord user IDs allowed to use `/bot` commands. |
 | `BOT_OWNER_ALLOW_ADMINS` | Allows server administrators to use `/bot` when `true`. Defaults to `false`. |
 | `CHECKLIST_ALLOWED_ROLE_IDS` | Comma-separated Discord role IDs allowed to use `/checklist`; bot owners are also allowed. Blank makes checklist management owner-only. |

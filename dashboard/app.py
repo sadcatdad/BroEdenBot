@@ -412,6 +412,8 @@ def required_permission(path: str, method: str) -> str | None:
         return "scouts.access"
     if path in {"/health", "/login", "/logout", "/view-mode"} or path.startswith("/auth/discord/") or path.startswith("/static/"):
         return None
+    if path == "/operations/verification":
+        return "verification.manage"
     if path in {"/users", "/settings/users"} or path.startswith("/settings/access"):
         return "access.manage"
     if path.startswith("/settings/audit"):
@@ -527,7 +529,7 @@ class DashboardPermissionMiddleware(BaseHTTPMiddleware):
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
         response = await call_next(request)
-        if request.url.path.startswith(("/events", "/scouts", "/automations", "/api/automations")):
+        if request.url.path.startswith(("/events", "/scouts", "/automations", "/api/automations", "/operations/verification")):
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["Pragma"] = "no-cache"
         if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/login", "/logout"}:
@@ -735,6 +737,7 @@ DASHBOARD_LANDING_PAGES: DashboardLandingPages = {
     "audit_log.view": "settings_audit",
     "event_drops.manage": "event_drops_list",
     "automations.view": "automations_page",
+    "verification.manage": "member_verification_page",
     **{key: "scouts_overview" for key in (
         "scouts.activity.view", "scouts.activity.create", "scouts.activity.review", "scouts.activity.void",
         "scouts.moderation.view", "scouts.reports.handle", "scouts.reports.identity.view",
@@ -4960,6 +4963,8 @@ from dashboard.scouts_routes import install_scout_routes
 install_scout_routes(app, templates, template_context)
 from dashboard.automations_routes import install_automation_routes
 install_automation_routes(app, templates, template_context)
+from dashboard.member_verification_routes import install_member_verification_routes
+install_member_verification_routes(app, templates, template_context)
 
 
 def main() -> None:

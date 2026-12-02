@@ -50,6 +50,7 @@ COG_MODULE_REQUIREMENTS = {
     "knowledge_sources.py": {"knowledge"},
     "leaderboards.py": {"stats"},
     "message_context.py": {"message_context"},
+    "member_verification.py": {"member_verification"},
     "mod_ai.py": {"mod_ai"},
     "poll.py": {"polls"},
     "queue.py": {"karaoke"},

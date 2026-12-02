@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ static_asset_url(request, 'member_verification.css') }}">
+<script src="{{ static_asset_url(request, 'member_verification.js') }}" defer></script>
+{% endblock %}
+
+{% macro multi_picker(field, label, items, prefix='') %}
+<fieldset class="verification-picker">
+  <legend>{{ label }}</legend>
+  <details>
+    <summary><span data-selected-count>{{ config[field]|length }} selected</span></summary>
+    <input type="search" data-picker-search aria-label="Search {{ label|lower }}" placeholder="Search {{ label|lower }}">
+    <div class="verification-options">
+      {% for item in items %}
+      <label data-picker-option><input type="checkbox" name="{{ field }}" value="{{ item.id }}"{% if item.id in config[field] %} checked{% endif %}><span>{{ prefix }}{{ item.name }}{% if item.parent_name %} <small>· {{ item.parent_name }}</small>{% endif %}</span></label>
+      {% endfor %}
+      {% for value in config[field] if value not in items|map(attribute='id')|list %}
+      <label data-picker-option><input type="checkbox" name="{{ field }}" value="{{ value }}" checked><span>Unavailable · {{ value }}</span></label>
+      {% endfor %}
+      {% if not items %}<small class="muted">No synced choices. Refresh Discord metadata in Settings.</small>{% endif %}
+      <small class="muted" data-picker-empty hidden>No matching choices.</small>
+    </div>
+  </details>
+</fieldset>
+{% endmacro %}
+
+{% macro select_options(items, selected, placeholder, prefix='') %}
+<option value="">{{ placeholder }}</option>
+{% if selected and selected not in items|map(attribute='id')|list %}
+<option value="{{ selected }}" selected>Unavailable · {{ selected }}</option>
+{% endif %}
+{% for item in items %}
+<option value="{{ item.id }}" data-name="{{ prefix }}{{ item.name }}"{% if item.id == selected %} selected{% endif %}>{{ prefix }}{{ item.name }}{% if item.parent_name %} · {{ item.parent_name }}{% endif %}</option>
+{% endfor %}
+{% endmacro %}
+
+{% macro guide_row(row) %}
+<div class="verification-guide-row" data-guide-row>
+  <label>Channel<select name="guide_channel">{{ select_options(choices.guide_channels, row.channel, 'Choose a channel', '#') }}</select></label>
+  <label>Description<input name="guide_description" value="{{ row.description }}" maxlength="200"></label>
+  <div class="verification-row-actions">
+    <button type="button" class="button secondary" data-guide-move="-1" aria-label="Move channel up" title="Move up">↑</button>
+    <button type="button" class="button secondary" data-guide-move="1" aria-label="Move channel down" title="Move down">↓</button>
+    <button type="button" class="button secondary" data-guide-remove>Remove</button>
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="page-heading">
+  <div><h1>Member Verification</h1><p>Set up <code>/verify</code> for staff handling verification tickets.</p></div>
+</div>
+{% if not guild_configured %}
+<p class="card">Set <code>GUILD_ID</code> in the bot configuration to set up Member Verification.</p>
+{% else %}
+{% if not module_loaded %}
+<p class="card">Add <code>member_verification</code> to <code>ENABLED_MODULES</code> and restart the bot to load <code>/verify</code>.</p>
+{% endif %}
+{% if saved %}<p class="alert success" role="status">Verification settings saved.</p>{% endif %}
+{% if errors %}
+<div class="alert error verification-errors" role="alert">
+  <strong>Settings could not be saved.</strong>
+  <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+<form class="verification-layout" data-verification-form data-guide-limit="{{ max_guide_rows }}" method="post" action="{{ url_for('member_verification_save') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  <div class="verification-editor">
+    <section class="card verification-panel" aria-labelledby="verification-access">
+      <h2 id="verification-access">Staff and tickets</h2>
+      <label class="verification-checkbox"><input type="checkbox" name="enabled"{% if config.enabled %} checked{% endif %}><span>Enable <code>/verify</code></span></label>
+      {{ multi_picker('staff_roles', 'Staff roles', choices.roles) }}
+      <div class="verification-grid">
+        {{ multi_picker('ticket_channels', 'Ticket channels', choices.text_channels, '#') }}
+        {{ multi_picker('ticket_categories', 'Ticket categories', choices.categories) }}
+      </div>
+      <p class="muted">Choose ticket channels, categories, or both. Threads under selected channels are included. Staff should run the command in the selected member’s own ticket.</p>
+    </section>
+
+    <section class="card verification-panel" aria-labelledby="verification-ticket">
+      <h2 id="verification-ticket">Ticket message and roles</h2>
+      <label>Ticket message<textarea name="ticket_message" rows="3" maxlength="2000" required>{{ config.ticket_message }}</textarea></label>
+      <p class="muted"><code>{% raw %}{user}{% endraw %}</code> mentions the member. <code>{% raw %}{staff}{% endraw %}</code> inserts the staff member.</p>
+      <div class="verification-grid">
+        {{ multi_picker('add_roles', 'Roles to grant', choices.editable_roles) }}
+        {{ multi_picker('remove_roles', 'Roles to remove', choices.editable_roles) }}
+      </div>
+    </section>
+
+    <section class="card verification-panel" aria-labelledby="verification-welcome">
+      <h2 id="verification-welcome">Welcome message</h2>
+      <div class="verification-grid">
+        <div class="verification-field"><label for="verification-welcome-channel">Welcome channel</label><select id="verification-welcome-channel" name="welcome_channel">{{ select_options(choices.text_channels, config.welcome_channel, 'Choose a channel', '#') }}</select></div>
+        <div class="verification-field"><label for="verification-welcome-role">Welcome role</label><select id="verification-welcome-role" name="welcome_role">{{ select_options(choices.roles, config.welcome_role, 'Choose a role', '@') }}</select></div>
+      </div>
+      <p class="muted">For the role to receive a ping, make it mentionable or give the bot <strong>Mention @everyone, @here, and All Roles</strong> in the welcome channel.</p>
+      <label>Message<textarea name="welcome_message" rows="4" maxlength="2000" required>{{ config.welcome_message }}</textarea></label>
+      <p class="muted"><code>{% raw %}{user}{% endraw %}</code> and <code>{% raw %}{welcome_role}{% endraw %}</code> ping the selected member and role. Both messages also support <code>{% raw %}{role}{% endraw %}</code> for the first grant and <code>{% raw %}{roles}{% endraw %}</code> for all grants.</p>
+    </section>
+
+    <section class="card verification-panel" aria-labelledby="verification-guide">
+      <h2 id="verification-guide">Getting Started embed</h2>
+      <label>Heading<input name="guide_heading" value="{{ config.guide_heading }}" maxlength="256" required></label>
+      <div class="verification-guide-list" data-guide-list>
+        {% for row in config.guide or [{'channel': '', 'description': ''}] %}{{ guide_row(row) }}{% endfor %}
+      </div>
+      <template data-guide-template>{{ guide_row({'channel': '', 'description': ''}) }}</template>
+      <div class="verification-inline">
+        <button type="button" class="button secondary" data-guide-add>Add channel</button>
+        <span class="muted" data-guide-count aria-live="polite"></span>
+      </div>
+    </section>
+    <div class="verification-inline"><button class="button" type="submit">Save settings</button></div>
+  </div>
+
+  <aside class="verification-preview" aria-labelledby="verification-preview-title">
+    <section class="card verification-panel">
+      <h2 id="verification-preview-title">Message preview</h2>
+      <div class="verification-sample">
+        <h3>Verification ticket</h3>
+        <p class="verification-message" data-ticket-preview></p>
+      </div>
+      <div class="verification-sample">
+        <h3 data-welcome-channel>Welcome channel</h3>
+        <p class="verification-message" data-welcome-preview></p>
+        <div class="verification-embed">
+          <strong data-guide-heading></strong>
+          <ul data-guide-preview></ul>
+        </div>
+      </div>
+    </section>
+    {% if history %}
+    <details class="card verification-history">
+      <summary>Recent settings changes</summary>
+      <ol>
+        {% for entry in history %}
+        <li><strong>Revision {{ entry.revision }} · {{ 'Enabled' if entry.enabled else 'Disabled' }}</strong><small>{{ entry.changed_by }} · {{ entry.changed_at }} UTC</small></li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% endif %}
+  </aside>
+</form>
+{% endif %}
+{% endblock %}
