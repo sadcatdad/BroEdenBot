@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">OAuth authorization</p><h1>Connect Bro Eden to ChatGPT</h1>
+  <p class="muted">Approve this connection only if you just started adding your private Bro Eden plugin in ChatGPT.</p></div>
+</div>
+<section class="card settings-section">
+  <div class="section-heading"><div><h2>Read-only access</h2><p class="muted">This connection can read the currently approved data only. It cannot send Discord messages, change bot settings, or access arbitrary files.</p></div><span class="source-badge">Protected Owner</span></div>
+  <div class="metric-strip card-grid compact-grid">
+    <article class="card soft-card"><p class="label">General channels</p><p class="metric">{{ scope.channel_ids|length }}</p></article>
+    <article class="card soft-card"><p class="label">Private staff channels</p><p class="metric">{{ scope.staff_channel_ids|length }}</p></article>
+    <article class="card soft-card"><p class="label">Voice channels</p><p class="metric">{{ scope.voice_channel_ids|length }}</p></article>
+    <article class="card soft-card"><p class="label">Public knowledge sources</p><p class="metric">{{ scope.knowledge_source_ids|length }}</p></article>
+  </div>
+  <div class="status-list">
+    <div><span>Private staff notes</span><strong>{{ 'Allowed' if scope.allow_staff_notes else 'Not allowed' }}</strong></div>
+    <div><span>Bank aggregates</span><strong>{{ 'Allowed' if scope.allow_bank_totals else 'Not allowed' }}</strong></div>
+    <div><span>Non-secret configuration</span><strong>{{ 'Allowed' if scope.allow_configuration else 'Not allowed' }}</strong></div>
+    <div><span>AI usage</span><strong>{{ 'Allowed' if scope.allow_ai_usage else 'Not allowed' }}</strong></div>
+  </div>
+  <details class="technical-details"><summary>Selected tools ({{ scope.enabled_tools|length }})</summary>
+    <ul>{% for tool in scope.enabled_tools %}<li>{{ tool_labels.get(tool, tool) }}</li>{% endfor %}</ul>
+  </details>
+  <p class="muted">This authorization lasts up to 90 days and can be revoked in Settings → MCP Connections. Saving a changed access scope requires a new consent. The connection returns to the registered ChatGPT callback after your decision.</p>
+  <form method="post" action="{{ url_for('mcp_oauth_decide') }}" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="nonce" value="{{ oauth_nonce }}">
+    <label><input type="checkbox" name="reviewed" value="yes"> I authorize the selected Bro Eden data to be read by ChatGPT.</label>
+    <div class="inline-actions"><button class="button" type="submit" name="decision" value="approve">Authorize ChatGPT</button><button class="button secondary" type="submit" name="decision" value="deny">Deny connection</button></div>
+  </form>
+</section>
+{% endblock %}

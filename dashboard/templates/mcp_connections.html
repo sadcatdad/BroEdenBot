@@ -13,6 +13,17 @@
   <div class="mcp-content">
     {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
     {% if notice %}<div class="alert success" role="status">{{ notice }}</div>{% endif %}
+    {% if new_oauth_client %}
+    <section class="card mcp-new-token">
+      <h2>Copy your ChatGPT OAuth client credentials</h2>
+      <p>In ChatGPT's Add custom MCP server dialog, choose OAuth and supply these static client credentials. The secret is shown once. Keep it private and don't paste it into a chat.</p>
+      <label for="mcp-new-client-id">OAuth client ID</label>
+      <div class="mcp-actions"><input id="mcp-new-client-id" readonly value="{{ new_oauth_client.client_id }}"><button class="button secondary" type="button" data-mcp-copy="mcp-new-client-id">Copy ID</button></div>
+      <label for="mcp-new-client-secret">OAuth client secret</label>
+      <div class="mcp-actions"><input id="mcp-new-client-secret" readonly autocomplete="off" spellcheck="false" type="text" value="{{ new_oauth_client.client_secret }}"><button class="button secondary" type="button" data-mcp-copy="mcp-new-client-secret">Copy secret</button></div>
+      <p class="muted" role="status" data-mcp-copy-status></p>
+    </section>
+    {% endif %}
     {% if new_token %}
     <section class="card mcp-new-token">
       <h2>Copy your new access token</h2>
@@ -27,7 +38,7 @@
     {% endif %}
     <section class="card settings-section">
       <div class="section-heading">
-        <div><h2>HTTPS connection</h2><p class="muted">Streamable HTTP · read-only · bearer authentication</p></div>
+        <div><h2>HTTPS connection</h2><p class="muted">Streamable HTTP · read-only · OAuth or manual bearer credential</p></div>
         <span class="source-badge">{{ 'Enabled' if mcp.enabled else 'Disabled' }}</span>
       </div>
       <div class="metric-strip card-grid compact-grid">
@@ -44,12 +55,41 @@
       <details class="technical-details">
         <summary>Connect Codex</summary>
         <p>Use the Streamable HTTP transport and the endpoint above. Supply your private token as an Authorization bearer header or through the client's bearer-token environment variable. If your existing connector uses SSH, replace that connection after testing this one.</p>
-        <p>The Cloudflare edge must allow machine requests to the exact <code>/mcp</code> path without a browser challenge. Keep HTTPS, WAF protection and rate limits in place.</p>
+        <p>The Cloudflare edge must allow machine requests to the exact <code>/mcp</code> path and the OAuth metadata/token endpoints listed below without a browser challenge. Keep HTTPS, WAF protection and rate limits in place.</p>
         <p>Authentication grants access to all currently approved scopes. Never give a token to another person or put it in a public repository.</p>
       </details>
     </section>
     <section class="card settings-section">
-      <div class="section-heading"><div><h2>Access tokens</h2><p class="muted">Each credential is individually revocable and expires automatically. Disabled MCP blocks every token.</p></div></div>
+      <div class="section-heading"><div><h2>ChatGPT OAuth</h2><p class="muted">Install Bro Eden as a private custom MCP plugin, then sign in and approve access in The Garden.</p></div><span class="source-badge">{{ 'Client registered' if mcp.oauth_client else 'Not registered' }}</span></div>
+      {% if mcp.oauth_client %}
+      <label for="mcp-client-id">Client ID</label>
+      <div class="mcp-actions"><input id="mcp-client-id" readonly value="{{ mcp.oauth_client.client_id }}"><button class="button secondary" type="button" data-mcp-copy="mcp-client-id">Copy ID</button></div>
+      <p class="muted" role="status" data-mcp-copy-status></p>
+      <p class="muted">Created {{ mcp.oauth_client.created_at|friendly_datetime }}. Client secret is no longer shown. Rotation or revocation disconnects OAuth sessions, but does not affect manual credentials.</p>
+      {% endif %}
+      {% if mcp.enabled and endpoint %}
+      <form method="post" action="{{ url_for('create_mcp_oauth_client') }}" class="mcp-confirm">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        {% if mcp.oauth_client %}<input type="hidden" name="rotate" value="yes">{% endif %}
+        <label class="mcp-checkbox"><input type="checkbox" name="confirm" value="yes" required><span>{{ 'I understand that rotation revokes existing OAuth connections.' if mcp.oauth_client else 'I authorize creation of a private ChatGPT OAuth client.' }}</span></label>
+        <button class="button" type="submit">{{ 'Rotate OAuth credentials' if mcp.oauth_client else 'Create OAuth credentials' }}</button>
+      </form>
+      {% else %}<p class="muted">Enable and save an approved read-only access scope first.</p>{% endif %}
+      {% if mcp.oauth_client %}
+      <form method="post" action="{{ url_for('revoke_mcp_oauth_client') }}" class="mcp-confirm">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label class="mcp-checkbox"><input type="checkbox" name="confirm" value="yes" required><span>Disconnect all ChatGPT OAuth access.</span></label>
+        <button class="button secondary" type="submit">Revoke OAuth client</button>
+      </form>
+      {% endif %}
+      <details class="technical-details"><summary>ChatGPT connection and edge setup</summary>
+        <p>Choose OAuth, not No authentication. Use the exact MCP URL and the client ID/secret above. The registered redirect is <code>{{ oauth_callback }}</code>. If ChatGPT shows another redirect, do not broaden the allowlist; stop and verify the callback.</p>
+        <p>Machine requests must receive JSON from <code>/mcp</code>, <code>/.well-known/oauth-protected-resource</code>, <code>/.well-known/oauth-protected-resource/mcp</code>, <code>/.well-known/oauth-authorization-server</code> and <code>/mcp/oauth/token</code>. Exclude only these exact Garden paths from browser challenges, not the WAF or authentication.</p>
+        <p>OAuth access tokens last one hour and renew automatically for up to 90 days. Scope saves invalidate OAuth authorization until the Owner approves a fresh connection.</p>
+      </details>
+    </section>
+    <section class="card settings-section">
+      <div class="section-heading"><div><h2>Access tokens &amp; OAuth connections</h2><p class="muted">Each credential is individually revocable and expires automatically. Disabled MCP blocks every token.</p></div></div>
       {% if mcp.enabled and endpoint %}
       <form class="mcp-token-form" method="post" action="{{ url_for('create_mcp_token') }}">
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
@@ -62,7 +102,7 @@
       <div class="table-wrap mcp-table"><table>
         <thead><tr><th>Credential</th><th>Status</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
         <tbody>{% for token in mcp.tokens %}
-          <tr><td><strong>{{ token.label }}</strong><div class="muted">ID {{ token.id }}</div></td><td><span class="source-badge">{{ token.status }}</span></td><td>{{ token.created_at|friendly_datetime }}</td><td>{{ token.expires_at|friendly_datetime }}</td>
+          <tr><td><strong>{{ token.label }}</strong><div class="muted">ID {{ token.id }} · {{ 'OAuth' if token.oauth_expires_at else 'Manual' }}</div></td><td><span class="source-badge">{{ token.status }}</span></td><td>{{ token.created_at|friendly_datetime }}</td><td>{{ token.expires_at|friendly_datetime }}</td>
             <td>{% if token.status != 'Revoked' %}<form method="post" class="mcp-revoke" action="{{ url_for('revoke_mcp_token', token_id=token.id) }}">
               <input type="hidden" name="csrf" value="{{ csrf_token }}"><label><input type="checkbox" name="confirm" value="yes" required> Confirm</label><button class="button secondary" type="submit">Revoke</button>
             </form>{% else %}—{% endif %}</td></tr>
@@ -71,7 +111,7 @@
       {% else %}<p class="empty-state">No tokens created yet.</p>{% endif %}
     </section>
     <section class="card settings-section">
-      <div class="section-heading"><div><h2>Access scope</h2><p class="muted">Select exact channels, knowledge sources and tools. All tokens share this grant; scope edits affect existing credentials immediately.</p></div></div>
+      <div class="section-heading"><div><h2>Access scope</h2><p class="muted">Select exact channels, knowledge sources and tools. Manual tokens share this grant; OAuth connections must reauthorize after scope saves.</p></div></div>
       <form method="post" action="{{ url_for('save_mcp_scope') }}">
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
         <input type="hidden" name="revision" value="{{ mcp.revision }}">
@@ -129,7 +169,7 @@
       {% if mcp.audit %}
       <div class="table-wrap mcp-table"><table>
         <thead><tr><th>Time</th><th>Credential</th><th>Action</th><th>Outcome</th></tr></thead>
-        <tbody>{% for event in mcp.audit %}<tr><td>{{ event.created_at|friendly_datetime }}</td><td>{{ event.token_id or 'Owner' }}</td><td>{{ tool_labels.get(event.action, {'scope.save':'Scope change','token.create':'Token created','token.revoke':'Token revoked','initialize':'Connect','tools/list':'Tool discovery'}.get(event.action, event.action)) }}</td><td><span class="source-badge">{{ event.outcome }}</span></td></tr>{% endfor %}</tbody>
+        <tbody>{% for event in mcp.audit %}<tr><td>{{ event.created_at|friendly_datetime }}</td><td>{{ event.token_id or 'Owner' }}</td><td>{{ tool_labels.get(event.action, {'scope.save':'Scope change','token.create':'Token created','token.revoke':'Token revoked','initialize':'Connect','tools/list':'Tool discovery','oauth.client.create':'OAuth client created','oauth.client.revoke':'OAuth client revoked','oauth.consent':'OAuth consent','oauth.connect':'OAuth connected','oauth.refresh':'OAuth renewed','oauth.code.replay':'Authorization code replay blocked','oauth.refresh.replay':'Refresh replay blocked'}.get(event.action, event.action)) }}</td><td><span class="source-badge">{{ event.outcome }}</span></td></tr>{% endfor %}</tbody>
       </table></div>
       {% else %}<p class="empty-state">No connection activity yet.</p>{% endif %}
     </section>

@@ -9,12 +9,14 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 
 from dashboard.app import app
 from dashboard.mcp_manager import MCPStore, HTTPSConnector
 from dashboard.mcp_routes import _RATE
+from dashboard.mcp_oauth import CALLBACK, SCOPE, pkce_challenge
 from dashboard.rbac import initialize_rbac_schema
 from dashboard.users import hash_password, initialize_dashboard_users
 from utils.ai_kb import initialize_ai_kb_schema
@@ -115,6 +117,156 @@ class GardenMCPTests(unittest.TestCase):
         if rid is not None:
             body["id"] = rid
         return self.client.post("/mcp", json=body, headers={**HEADERS, "Authorization": f"Bearer {token}", **headers})
+
+    def oauth_client(self):
+        page = self.page()
+        response = self.client.post('/settings/mcp/oauth/client', data={'csrf': self.csrf(page), 'confirm':'yes'})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        client_id = re.search(r'id="mcp-new-client-id"[^>]*value="([^"]+)"', response.text).group(1)
+        secret = re.search(r'id="mcp-new-client-secret"[^>]*value="([^"]+)"', response.text).group(1)
+        self.assertNotIn(secret, self.page().text)
+        return client_id, secret
+
+    def authorization_params(self, client_id, **changes):
+        params = {'client_id':client_id, 'response_type':'code', 'redirect_uri':CALLBACK,
+                  'code_challenge_method':'S256', 'code_challenge':pkce_challenge('a'*43),
+                  'state':'fixture-oauth-state', 'scope':SCOPE, 'resource':URL+'/mcp'}
+        params.update(changes)
+        return params
+
+    def approve(self, params, logged_in=True, decision='approve'):
+        response = self.client.get('/mcp/oauth/authorize', params=params, follow_redirects=False)
+        self.assertEqual(response.status_code, 303, response.text)
+        if not logged_in:
+            self.assertEqual(urlsplit(response.headers['location']).path, '/login')
+            page = self.client.get('/login')
+            self.assertIn('requested ChatGPT MCP connection', page.text)
+            login = self.client.post('/login', data={'username':'owner','password':'test-password','csrf':self.csrf(page)}, follow_redirects=False)
+            self.assertEqual(urlsplit(login.headers['location']).path, '/mcp/oauth/consent')
+        page = self.client.get('/mcp/oauth/consent')
+        self.assertEqual(page.status_code, 200, page.text[:200])
+        nonce = re.search('name="nonce" value="([^"]+)"', page.text).group(1)
+        response = self.client.post('/mcp/oauth/consent', data={'csrf':self.csrf(page),'nonce':nonce,'decision':decision,'reviewed':'yes'}, follow_redirects=False)
+        self.assertEqual(response.status_code, 303, response.text)
+        target = urlsplit(response.headers['location'])
+        self.assertEqual(f'{target.scheme}://{target.netloc}{target.path}', CALLBACK)
+        query = parse_qs(target.query)
+        self.assertEqual(query['iss'], [URL])
+        self.assertEqual(query['state'], [params['state']])
+        return query
+
+    def exchange(self, client_id, secret, code, **changes):
+        data = {'grant_type':'authorization_code', 'code':code, 'redirect_uri':CALLBACK,
+                'resource':URL+'/mcp','code_verifier':'a'*43}
+        data.update(changes)
+        return self.client.post('/mcp/oauth/token', data=data, auth=(client_id,secret))
+
+    def test_oauth_login_consent_and_refresh(self):
+        self.login()
+        self.save_scope()
+        client_id, secret = self.oauth_client()
+        public = self.client.get('/.well-known/oauth-protected-resource/mcp').json()
+        self.assertEqual(public['resource'], URL+'/mcp')
+        server = self.client.get('/.well-known/oauth-authorization-server').json()
+        self.assertEqual(server['issuer'], URL)
+        self.assertTrue(server['authorization_response_iss_parameter_supported'])
+        self.assertEqual(server['code_challenge_methods_supported'], ['S256'])
+        reply = self.client.post('/mcp', json={}, headers=HEADERS)
+        self.assertEqual(reply.status_code, 401)
+        self.assertIn('resource_metadata=', reply.headers['www-authenticate'])
+        self.client.cookies.clear()
+        code = self.approve(self.authorization_params(client_id), logged_in=False)['code'][0]
+        self.assertEqual(self.exchange(client_id, secret, code, code_verifier='b'*43).status_code, 400)
+        self.assertEqual(self.exchange(client_id, secret, code, resource='https://other.test/mcp').status_code, 400)
+        self.assertEqual(self.exchange(client_id, 'bedsecret_'+'a'*43, code).status_code, 401)
+        result = self.exchange(client_id, secret, code)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIn('no-store', result.headers['cache-control'])
+        access, refresh = result.json()['access_token'], result.json()['refresh_token']
+        self.assertEqual(self.rpc(access,'initialize',{'protocolVersion':'2025-11-25'}).status_code, 200)
+        tools = self.rpc(access,'tools/list').json()['result']['tools']
+        self.assertEqual(tools[0]['_meta']['securitySchemes'], [{'type':'oauth2','scopes':[SCOPE]}])
+        messages = self.rpc(access, 'tools/call', {'name':'search_messages','arguments':{'query':'test'}})
+        self.assertEqual([row['excerpt'] for row in json.loads(messages.json()['result']['content'][0]['text'])['data']['rows']], ['test approved'])
+        data = {'grant_type':'refresh_token','refresh_token':refresh,'client_id':client_id,'client_secret':secret,'resource':URL+'/mcp'}
+        rotated = self.client.post('/mcp/oauth/token', data=data)
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        self.assertEqual(self.rpc(access,'tools/list').status_code, 401)
+        next_access = rotated.json()['access_token']
+        self.assertEqual(self.rpc(next_access,'tools/list').status_code, 200)
+        self.assertEqual(self.client.post('/mcp/oauth/token', data=data).status_code, 400)
+        self.assertEqual(self.rpc(next_access,'tools/list').status_code, 401)
+        with closing(sqlite3.connect(self.database)) as db:
+            output = ''.join(str(db.execute(f'SELECT * FROM {table}').fetchall()) for table in ('dashboard_mcp_oauth_clients','dashboard_mcp_oauth_codes','dashboard_mcp_oauth_sessions','dashboard_mcp_oauth_used_refresh','dashboard_mcp_tokens','dashboard_mcp_audit'))
+            for credential in (secret,code,access,refresh,next_access):
+                self.assertNotIn(credential, output)
+                self.assertEqual(redact_sensitive_text(credential), '[REDACTED TOKEN]')
+
+    def test_oauth_callback_csrf_owner_and_code_replay(self):
+        self.login()
+        self.save_scope()
+        client_id, secret = self.oauth_client()
+        for change in ({'redirect_uri':'https://evil.test/callback'}, {'code_challenge_method':'plain'}, {'resource':'https://evil.test/mcp'}, {'scope':'write'}):
+            result = self.client.get('/mcp/oauth/authorize', params=self.authorization_params(client_id, **change), follow_redirects=False)
+            self.assertEqual(result.status_code, 400)
+            self.assertNotIn('location',result.headers)
+        self.assertEqual(self.client.get('/mcp/oauth/authorize', params=self.authorization_params(client_id),follow_redirects=False).status_code,303)
+        page = self.client.get('/mcp/oauth/consent')
+        nonce = re.search('name="nonce" value="([^"]+)"',page.text).group(1)
+        for csrf,reviewed in [('bad','yes'),(self.csrf(page),'no')]:
+            self.assertEqual(self.client.post('/mcp/oauth/consent', data={'csrf':csrf,'nonce':nonce,'decision':'approve','reviewed':reviewed},follow_redirects=False).status_code,400)
+        self.assertEqual(self.approve(self.authorization_params(client_id),decision='deny')['error'],['access_denied'])
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        result = self.exchange(client_id,secret,code)
+        access = result.json()['access_token']
+        self.assertEqual(self.exchange(client_id,secret,code).status_code,400)
+        self.assertEqual(self.rpc(access,'tools/list').status_code,401)
+        self.client.cookies.clear()
+        self.login('other','other-password')
+        self.assertEqual(self.client.get('/mcp/oauth/authorize',params=self.authorization_params(client_id),follow_redirects=False).status_code,403)
+
+    def test_oauth_scope_revision_and_revocation(self):
+        self.login()
+        self.save_scope()
+        client_id, secret = self.oauth_client()
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        result = self.exchange(client_id,secret,code).json()
+        self.save_scope(enabled_tools=['get_health'])
+        self.assertEqual(self.rpc(result['access_token'],'tools/list').status_code,401)
+        self.assertEqual(self.client.post('/mcp/oauth/token',data={'grant_type':'refresh_token','refresh_token':result['refresh_token']},auth=(client_id,secret)).status_code,400)
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        new = self.exchange(client_id,secret,code).json()
+        self.assertEqual([t['name'] for t in self.rpc(new['access_token'],'tools/list').json()['result']['tools']],['get_health'])
+        page = self.page()
+        self.assertEqual(self.client.post('/settings/mcp/oauth/revoke',data={'csrf':self.csrf(page),'confirm':'yes'},follow_redirects=False).status_code,303)
+        self.assertEqual(self.rpc(new['access_token'],'tools/list').status_code,401)
+
+    def test_oauth_expiration_individual_revoke_and_client_rotation(self):
+        self.login()
+        self.save_scope()
+        client_id, secret = self.oauth_client()
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute('UPDATE dashboard_mcp_oauth_codes SET expires_at=0')
+        self.assertEqual(self.exchange(client_id,secret,code).status_code,400)
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        tokens = self.exchange(client_id,secret,code).json()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE dashboard_mcp_tokens SET expires_at='2000-01-01T00:00:00+00:00'")
+        self.assertEqual(self.rpc(tokens['access_token'],'tools/list').status_code,401)
+        rotated = self.client.post('/mcp/oauth/token',data={'grant_type':'refresh_token','refresh_token':tokens['refresh_token']},auth=(client_id,secret)).json()
+        self.assertEqual(self.rpc(rotated['access_token'],'tools/list').status_code,200)
+        page = self.page()
+        self.assertEqual(self.client.post('/settings/mcp/tokens/1/revoke',data={'csrf':self.csrf(page),'confirm':'yes'},follow_redirects=False).status_code,303)
+        self.assertEqual(self.rpc(rotated['access_token'],'tools/list').status_code,401)
+        self.assertEqual(self.client.post('/mcp/oauth/token',data={'grant_type':'refresh_token','refresh_token':rotated['refresh_token']},auth=(client_id,secret)).status_code,400)
+        code = self.approve(self.authorization_params(client_id))['code'][0]
+        tokens = self.exchange(client_id,secret,code).json()
+        page = self.page()
+        response = self.client.post('/settings/mcp/oauth/client',data={'csrf':self.csrf(page),'confirm':'yes','rotate':'yes'})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(self.rpc(tokens['access_token'],'tools/list').status_code,401)
+        self.assertEqual(self.client.post('/mcp/oauth/token',data={'grant_type':'refresh_token','refresh_token':tokens['refresh_token']},auth=(client_id,secret)).status_code,401)
 
     def test_lifecycle_scope_and_audit(self):
         self.login()

@@ -16,6 +16,7 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from dashboard.db import find_bank_database_path, find_database_path, find_message_context_database_path
 from scripts.broeden_mcp import (
@@ -24,7 +25,7 @@ from scripts.broeden_mcp import (
 )
 
 LOG = logging.getLogger(__name__)
-TOKEN_PATTERN = re.compile(r"bedmcp_[A-Za-z0-9_-]{43}")
+TOKEN_PATTERN = re.compile(r"(?:bedmcp|bedoat)_[A-Za-z0-9_-]{43}")
 TOKEN_LIMIT = 10
 TOKEN_HISTORY_LIMIT = 1000
 TEXT_TYPES = {"text", "news", "forum", "media", "public_thread", "private_thread", "news_thread"}
@@ -138,6 +139,30 @@ class MCPStore:
                     outcome TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS dashboard_mcp_oauth_clients (
+                    client_id TEXT PRIMARY KEY,
+                    owner_id INTEGER NOT NULL, guild_id TEXT NOT NULL,
+                    secret_digest TEXT NOT NULL, created_at TEXT NOT NULL,
+                    revoked_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS dashboard_mcp_oauth_codes (
+                    digest TEXT PRIMARY KEY, nonce TEXT UNIQUE NOT NULL,
+                    client_id TEXT NOT NULL, owner_id INTEGER NOT NULL,
+                    guild_id TEXT NOT NULL, revision INTEGER NOT NULL,
+                    resource TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+                    challenge TEXT NOT NULL, expires_at INTEGER NOT NULL,
+                    used_token_id INTEGER
+                );
+                CREATE TABLE IF NOT EXISTS dashboard_mcp_oauth_sessions (
+                    token_id INTEGER PRIMARY KEY, client_id TEXT NOT NULL,
+                    revision INTEGER NOT NULL, resource TEXT NOT NULL,
+                    refresh_digest TEXT UNIQUE NOT NULL, expires_at TEXT NOT NULL,
+                    FOREIGN KEY(token_id) REFERENCES dashboard_mcp_tokens(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS dashboard_mcp_oauth_used_refresh (
+                    digest TEXT PRIMARY KEY, token_id INTEGER NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
             """)
 
     def require_owner(self, owner_id):
@@ -187,20 +212,32 @@ class MCPStore:
                 row = None
             scope = validate_config(json.loads(row["scope_json"])) if row else default_scope(owner_id, guild)
             tokens = [dict(r) for r in db.execute(
-                "SELECT id,label,created_at,expires_at,revoked_at FROM dashboard_mcp_tokens "
-                "WHERE owner_id=? AND guild_id=? ORDER BY id DESC LIMIT 100",
+                "SELECT t.id,t.label,t.created_at,t.expires_at,t.revoked_at,"
+                "o.expires_at AS oauth_expires_at,o.revision AS oauth_revision "
+                "FROM dashboard_mcp_tokens t LEFT JOIN dashboard_mcp_oauth_sessions o ON o.token_id=t.id "
+                "WHERE t.owner_id=? AND t.guild_id=? ORDER BY t.id DESC LIMIT 100",
                 (owner_id, guild),
             )]
             now = utc_now()
             for token in tokens:
-                token["status"] = "Revoked" if token["revoked_at"] else "Expired" if token["expires_at"] <= now else "Active"
+                if token["oauth_expires_at"]:
+                    token["expires_at"] = token["oauth_expires_at"]
+                token["status"] = ("Revoked" if token["revoked_at"] else
+                                   "Expired" if token["expires_at"] <= now else
+                                   "Reconnect required" if token["oauth_revision"] is not None and
+                                   (not row or token["oauth_revision"] != row["revision"]) else "Active")
+            oauth_client = db.execute(
+                "SELECT client_id,created_at FROM dashboard_mcp_oauth_clients "
+                "WHERE owner_id=? AND guild_id=? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1",
+                (owner_id, guild),
+            ).fetchone()
             audits = [dict(r) for r in db.execute(
                 "SELECT token_id,action,outcome,created_at FROM dashboard_mcp_audit "
                 "WHERE owner_id=? ORDER BY id DESC LIMIT 40", (owner_id,),
             )]
             return {"scope": scope, "enabled": bool(row and row["enabled"]), "revision": row["revision"] if row else 0,
                     "updated_at": row["updated_at"] if row else None, "tokens": tokens, "audit": audits,
-                    "catalog": self.catalog(db, guild),
+                    "catalog": self.catalog(db, guild), "oauth_client": dict(oauth_client) if oauth_client else None,
                     "active_count": sum(t["status"] == "Active" for t in tokens)}
 
     def _audit(self, db, owner_id, token_id, action, outcome):
@@ -303,6 +340,18 @@ class MCPStore:
             if not token_row:
                 raise ToolError("Invalid MCP credential.")
             row = load_active_grant(db, token_row["owner_id"], token_row["guild_id"])
+            if token.startswith("bedoat_"):
+                # OAuth grants are pinned to the exact consented revision/audience.
+                oauth = db.execute(
+                    "SELECT s.revision,s.resource,s.expires_at FROM dashboard_mcp_oauth_sessions s "
+                    "JOIN dashboard_mcp_oauth_clients c ON c.client_id=s.client_id "
+                    "WHERE s.token_id=? AND c.revoked_at IS NULL AND c.owner_id=? AND c.guild_id=?",
+                    (token_row["id"], token_row["owner_id"], token_row["guild_id"]),
+                ).fetchone()
+                public_url = urlsplit(os.getenv("DASHBOARD_PUBLIC_URL", "").strip().rstrip("/"))
+                endpoint = urlunsplit((public_url.scheme, public_url.netloc, "/mcp", "", ""))
+                if not oauth or oauth["revision"] != row["revision"] or oauth["resource"] != endpoint or oauth["expires_at"] <= utc_now():
+                    raise ToolError("OAuth connection expired or access scope changed.")
             scope = validate_config(json.loads(row["scope_json"]))
             if scope["owner_id"] != token_row["owner_id"] or scope["guild_id"] != token_row["guild_id"]:
                 raise ToolError("MCP grant identity mismatch.")

@@ -94,6 +94,8 @@ from dashboard.scouts_routes import install_scout_routes
 from dashboard.automations_routes import install_automation_routes
 from dashboard.member_verification_routes import install_member_verification_routes
 from dashboard.mcp_routes import install_mcp_routes
+from dashboard.mcp_oauth import PENDING_KEY, PUBLIC_OAUTH_PATHS, pending_valid
+from dashboard.mcp_oauth_routes import install_mcp_oauth_routes
 from dashboard.event_drops_routes import install_event_drop_routes
 from dashboard.events_manager import (
     MAX_EVENT_IMAGE_BYTES,
@@ -424,7 +426,7 @@ def required_permission(path: str, method: str) -> str | None:
         # Scout routes apply independent capabilities after live membership checks.
         return "scouts.access"
     # /mcp is a machine endpoint with its own per-request bearer authorization.
-    if path in {"/health", "/login", "/logout", "/view-mode", "/mcp"} or path.startswith("/auth/discord/") or path.startswith("/static/"):
+    if path in {"/health", "/login", "/logout", "/view-mode", "/mcp"} or path in PUBLIC_OAUTH_PATHS or path.startswith("/auth/discord/") or path.startswith("/static/"):
         return None
     if path == "/operations/verification" or path.startswith("/operations/verification/"):
         return "verification.manage"
@@ -555,7 +557,7 @@ class DashboardPermissionMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith(("/events", "/scouts", "/automations", "/api/automations", "/operations/verification")):
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["Pragma"] = "no-cache"
-        if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/login", "/logout", "/mcp"}:
+        if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/login", "/logout", "/mcp"} and request.url.path not in PUBLIC_OAUTH_PATHS:
             user = current_user(request) if is_authenticated(request) else {}
             record_audit(
                 actor_user_id=user.get("id"),
@@ -710,6 +712,8 @@ def login_response(
     error: str | None = None,
     status_code: int = status.HTTP_200_OK,
 ) -> HTMLResponse:
+    if not pending_valid(request.session.get(PENDING_KEY), dashboard_public_url() + "/mcp"):
+        request.session.pop(PENDING_KEY, None)
     return templates.TemplateResponse(
         request=request,
         name="login.html",
@@ -717,7 +721,8 @@ def login_response(
             request,
             error=error,
             dashboard_enabled=dashboard_enabled(),
-            discord_oauth_enabled=discord_oauth_configured(),
+            discord_oauth_enabled=discord_oauth_configured() and not bool(request.session.get(PENDING_KEY)),
+            mcp_oauth_pending=bool(request.session.get(PENDING_KEY)),
         ),
         status_code=status_code,
     )
@@ -816,6 +821,7 @@ async def login(
         user = await run_in_threadpool(authenticate_password, username, password)
         if user is not None:
             await run_in_threadpool(clear_login_attempts, client_host)
+            pending_mcp = request.session.get(PENDING_KEY)
             login_user(request, user, auth_provider="password")
             record_audit(
                 actor_user_id=int(user["id"]),
@@ -824,6 +830,9 @@ async def login(
                 target_type="auth_provider",
                 target_id="password",
             )
+            if pending_valid(pending_mcp, dashboard_public_url() + "/mcp") and user.get("role") == "owner" and user.get("auth_provider") == "password" and user.get("access_source") == "legacy":
+                request.session[PENDING_KEY] = pending_mcp
+                return RedirectResponse(request.url_for("mcp_oauth_consent"), status_code=303)
             return RedirectResponse(
                 url=authenticated_landing_url(request),
                 status_code=status.HTTP_303_SEE_OTHER,
@@ -4979,6 +4988,7 @@ install_scout_routes(app, templates, template_context)
 install_automation_routes(app, templates, template_context)
 install_member_verification_routes(app, templates, template_context)
 install_mcp_routes(app, templates, template_context, dashboard_enabled, dashboard_public_url)
+install_mcp_oauth_routes(app, templates, template_context, dashboard_enabled, dashboard_public_url)
 
 
 def main() -> None:

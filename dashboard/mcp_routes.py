@@ -19,6 +19,7 @@ from dashboard.mcp_manager import (
     FLAG_LABELS, SCOPE_LABELS, TOOL_LABELS, HTTPSConnector, MCPStore, TOKEN_PATTERN,
     csv_ids, current_guild,
 )
+from dashboard.mcp_oauth import CALLBACK, RESOURCE_METADATA_PATH, SCOPE, OAuthStore
 from scripts.broeden_mcp import MAX_LINE, Protocol, ToolError, VERSIONS
 from utils.discord_metadata import initialize_discord_metadata_schema
 
@@ -49,9 +50,10 @@ def transport_error(status, detail, **headers):
                         headers={"Cache-Control": "private, no-store", **headers})
 
 
-def unauthorized():
+def unauthorized(resource):
+    origin = resource.removesuffix('/mcp')
     return transport_error(401, "Valid active MCP bearer credential required.",
-                           **{"WWW-Authenticate": 'Bearer realm="Bro Eden MCP"'})
+                           **{"WWW-Authenticate": f'Bearer realm="Bro Eden MCP", resource_metadata="{origin}{RESOURCE_METADATA_PATH}", scope="{SCOPE}"'})
 
 
 def execute_request(connector, payload):
@@ -65,6 +67,11 @@ def execute_request(connector, payload):
     # Withhold already-computed results if a token, owner, or scope changed
     # during the query. This also applies to catalog/discovery responses.
     connector.authorize()
+    if isinstance(payload, dict) and payload.get("method") == "tools/list" and result and "result" in result:
+        # Copy definitions rather than mutating the shared stdio catalog.
+        result["result"]["tools"] = [dict(tool, securitySchemes=[{"type":"oauth2", "scopes":[SCOPE]}],
+              _meta={**tool.get("_meta", {}), "securitySchemes":[{"type":"oauth2", "scopes":[SCOPE]}]})
+              for tool in result["result"]["tools"]]
     if isinstance(payload, dict) and isinstance(payload.get('method'), str) and payload['method'] in {'initialize', 'tools/list'}:
         connector.store.audit(connector.token_row['owner_id'], connector.token_row['id'],
                               payload['method'], 'ok' if result and 'result' in result else 'failed')
@@ -107,17 +114,17 @@ def install_mcp_routes(app, templates, template_context, dashboard_enabled, dash
             return transport_error(403, "Invalid request origin.")
         authorization = request.headers.getlist("authorization")
         if len(authorization) != 1:
-            return unauthorized()
+            return unauthorized(public_endpoint())
         scheme, _, token = authorization[0].partition(" ")
         if scheme.lower() != "bearer" or TOKEN_PATTERN.fullmatch(token) is None:
-            return unauthorized()
+            return unauthorized(public_endpoint())
         if not _IN_FLIGHT.acquire(blocking=False):
             return transport_error(429, "MCP is busy; retry shortly.", **{"Retry-After": "5"})
         try:
             try:
                 connector = await run_in_threadpool(HTTPSConnector, MCPStore(), token)
             except (OSError, sqlite3.Error, ToolError, ValueError):
-                return unauthorized()
+                return unauthorized(public_endpoint())
             if not rate_allowed(connector.token_row["id"]):
                 return transport_error(429, "MCP request rate limit reached.", **{"Retry-After": "60"})
             if request.method != "POST":
@@ -144,7 +151,7 @@ def install_mcp_routes(app, templates, template_context, dashboard_enabled, dash
             try:
                 result = await run_in_threadpool(execute_request, connector, payload)
             except ToolError:
-                return unauthorized()
+                return unauthorized(public_endpoint())
             except (OSError, sqlite3.Error, ValueError):
                 LOG.warning("MCP request unavailable due to a storage or validation error")
                 return transport_error(503, "MCP data temporarily unavailable.")
@@ -167,7 +174,7 @@ def install_mcp_routes(app, templates, template_context, dashboard_enabled, dash
             raise HTTPException(403, "Only the protected Garden Owner may manage MCP.") from None
         return store, user["id"]
 
-    def render(request, store, owner_id, *, error=None, notice=None, new_token=None, submitted=None, status=200):
+    def render(request, store, owner_id, *, error=None, notice=None, new_token=None, new_oauth_client=None, submitted=None, status=200):
         try:
             initialize_discord_metadata_schema()
             overview = store.overview(owner_id)
@@ -188,6 +195,7 @@ def install_mcp_routes(app, templates, template_context, dashboard_enabled, dash
                 request, page_title="MCP Connections", mcp=overview, form_values=form_values,
                 scope_labels=SCOPE_LABELS, flag_labels=FLAG_LABELS, tool_labels=TOOL_LABELS,
                 endpoint=public_endpoint(), error=error, notice=notice, new_token=new_token,
+                new_oauth_client=new_oauth_client, oauth_callback=CALLBACK,
             ), status_code=status,
             headers={"Cache-Control": "private, no-store"},
         )
@@ -202,6 +210,39 @@ def install_mcp_routes(app, templates, template_context, dashboard_enabled, dash
         if not csrf_is_valid(request, str(form.get("csrf", ""))):
             raise HTTPException(400, "Invalid CSRF token.")
         return form
+
+    @app.post("/settings/mcp/oauth/client", name="create_mcp_oauth_client")
+    async def create_oauth_client(request: Request):
+        store, owner_id = await run_in_threadpool(owner, request)
+        form = await approved_form(request)
+        try:
+            if not canonical_https(request):
+                raise ToolError("Use the canonical HTTPS Garden URL to create OAuth credentials.")
+            if form.get("confirm") != "yes":
+                raise ToolError("Confirm creation or rotation of OAuth credentials.")
+            credentials = await run_in_threadpool(OAuthStore().create_client, owner_id, form.get("rotate") == "yes")
+        except ToolError as error:
+            return await run_in_threadpool(render, request, store, owner_id, error=str(error), status=400)
+        except (OSError, sqlite3.Error, ValueError):
+            LOG.warning("MCP OAuth client creation failed")
+            return await run_in_threadpool(render, request, store, owner_id, error="Could not create OAuth client.", status=503)
+        return await run_in_threadpool(render, request, store, owner_id, new_oauth_client=credentials,
+                                        notice="OAuth client created. Copy the secret now; it cannot be retrieved again.")
+
+    @app.post("/settings/mcp/oauth/revoke", name="revoke_mcp_oauth_client")
+    async def revoke_oauth_client(request: Request):
+        store, owner_id = await run_in_threadpool(owner, request)
+        form = await approved_form(request)
+        try:
+            if form.get("confirm") != "yes":
+                raise ToolError("Confirm revoking the OAuth client and its connections.")
+            await run_in_threadpool(OAuthStore().revoke_client, owner_id)
+        except ToolError as error:
+            return await run_in_threadpool(render, request, store, owner_id, error=str(error), status=400)
+        except (OSError, sqlite3.Error, ValueError):
+            LOG.warning("MCP OAuth client revocation failed")
+            return await run_in_threadpool(render, request, store, owner_id, error="Could not revoke OAuth client.", status=503)
+        return RedirectResponse(request.url_for("settings_mcp"), status_code=303)
 
     @app.post("/settings/mcp/scope", name="save_mcp_scope")
     async def save_mcp_scope(request: Request):

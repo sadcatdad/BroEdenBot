@@ -106,8 +106,9 @@ class DashboardSecurityMiddleware:
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
         headers = Headers(scope=scope)
-        limit = MCP_BODY_LIMIT if path == "/mcp" else FORM_BODY_LIMIT
-        if path != "/mcp" and headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        mcp_protocol_request = path == "/mcp" or path == "/mcp/oauth/token" or path == "/mcp/oauth/consent"
+        limit = MCP_BODY_LIMIT if mcp_protocol_request else FORM_BODY_LIMIT
+        if not mcp_protocol_request and headers.get("content-type", "").lower().startswith("multipart/form-data"):
             limit = (
                 DROP_BODY_LIMIT
                 if path.startswith("/events/drops")
@@ -123,7 +124,8 @@ class DashboardSecurityMiddleware:
                 response_headers["Permissions-Policy"] = (
                     "camera=(), microphone=(), geolocation=()"
                 )
-                response_headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+                response_headers["Content-Security-Policy"] = (CONTENT_SECURITY_POLICY.replace("form-action 'self' https://discord.com", "form-action 'self' https://chatgpt.com")
+                    if path == "/mcp/oauth/consent" else CONTENT_SECURITY_POLICY)
                 if not path.startswith("/static/"):
                     response_headers["Cache-Control"] = "private, no-store"
                     response_headers["Pragma"] = "no-cache"

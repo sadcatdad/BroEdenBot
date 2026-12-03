@@ -22,6 +22,7 @@ SESSION_DISCORD_USER_ID_KEY = "discord_user_id"
 CSRF_TOKEN_KEY = "csrf_token"
 OAUTH_STATE_KEY = "discord_oauth_state"
 OAUTH_STATE_ISSUED_KEY = "discord_oauth_issued_at"
+MCP_OAUTH_PENDING_KEY = "garden_mcp_oauth_pending"
 
 
 def bounded_env_int(name: str, default: int, minimum: int, maximum: int) -> int:
@@ -95,7 +96,13 @@ def _database_user(request: Request) -> dict | None:
         user_id = 0
     user = get_user_by_id(user_id) if user_id else None
     if user is None or str(user.get("status") or "").casefold() != "active":
+        # A signed, unauthenticated OAuth continuation is not an identity.
+        # Preserve it only for a new login; an invalid/revoked session must
+        # still be cleared completely.
+        pending_mcp = request.session.get(MCP_OAUTH_PENDING_KEY) if SESSION_USER_ID_KEY not in request.session else None
         request.session.clear()
+        if isinstance(pending_mcp, dict):
+            request.session[MCP_OAUTH_PENDING_KEY] = pending_mcp
         request.state.dashboard_database_user = {}
         return None
     if str(user.get("auth_provider") or "").casefold() == "discord":

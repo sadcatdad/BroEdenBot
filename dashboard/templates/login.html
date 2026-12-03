@@ -15,6 +15,7 @@
     <section class="login-card" aria-labelledby="garden-signin">
       <div class="entry-card-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21V10m0 5C5 15 3 11 3 6c6 0 9 3 9 9Zm0-4c0-6 3-9 9-9 0 6-3 9-9 9Z"/></svg></div>
       <h1 id="garden-signin">The Garden</h1>
+      {% if mcp_oauth_pending %}<p>Sign in with your protected Garden Owner password to review and authorize the requested ChatGPT MCP connection.</p>{% endif %}
       {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
       {% if not dashboard_enabled %}<div class="alert warning">The Garden is currently disabled.</div>{% endif %}
       {% if discord_oauth_enabled %}
