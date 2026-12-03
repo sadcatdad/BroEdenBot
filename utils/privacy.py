@@ -6,6 +6,7 @@ import re
 
 
 SENSITIVE_TEXT_PATTERNS = (
+    (re.compile(r"\bbedmcp_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"), "[REDACTED TOKEN]"),
     (
         re.compile(
             r'''(?im)(?<!\w)(["']?(?:[A-Z][A-Z0-9_-]*[_-])?'''

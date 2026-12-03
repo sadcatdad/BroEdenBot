@@ -180,7 +180,8 @@ def deploy(args):
             archive.extractall(release)
     image = 'broedenbot:git-' + revision[:12]
     print('Building and checking the new image while the current bot stays online.', flush=True)
-    command(['sudo', 'docker', 'build', '--label', 'org.opencontainers.image.revision=' + revision, '--tag', image, release])
+    command(['sudo', 'docker', 'build', '--label', 'org.opencontainers.image.revision=' + revision,
+             '--build-arg', 'BROEDEN_SOURCE_COMMIT=' + revision, '--tag', image, release])
     command(['sudo', 'docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python', image, '-m', 'pip', 'check'])
     command(['sudo', 'docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python', image, '-m', 'compileall', '-q', '/app/main.py', '/app/cogs', '/app/utils', '/app/dashboard', '/app/scripts'])
     if args.check:

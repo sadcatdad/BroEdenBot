@@ -1,84 +1,82 @@
-# Bro Eden MCP — Phase 1 (read-only)
+# Bro Eden MCP — read-only connection via The Garden
 
-The private MCP server provides a small named tool catalog for the ChatGPT/Codex desktop app and other stdio MCP clients. It runs as a separate Python process on the **existing self-hosted Linux server**, reads the live Docker bind-mounted SQLite files, and communicates over authenticated SSH stdin/stdout. It does not launch another Discord client, invoke Gemini or OpenAI APIs, expose a public HTTP endpoint, require a new hosting subscription, or restart the running bot to serve requests. Regular ChatGPT web/mobile custom plugins are a separate integration and are out of scope.
+The recommended transport is now **Streamable HTTP over the existing Garden HTTPS origin**. The dashboard serves a single `/mcp` route and reuses the original read-only MCP connector implementation. The existing Cloudflare Tunnel routes to the application; there is no additional Docker service, forwarded port, SSH connection from the desktop, or model API dependency. The original SSH launcher remains an independent opt-in fallback.
 
-## Security boundary
+## Security and scope
 
-- SSH is the transport authentication; the same host account must own the private `mcp-owner.json` scope file (mode `0600`). The desktop launcher uses noninteractive SSH, no pseudo-terminal, no `sudo`, and a fixed remote Python command. A dedicated restricted SSH account/key is preferable for long-term use; the existing deployment account may be used for initial owner-only setup if it already has access. This is not a replacement for host-level SSH authorization. Do not give the key or shell access to other users. Do not broaden permissions or enable passwordless sudo to make the connector work.
-- Grant is tied to the deployed `GUILD_ID` and the protected active password-authenticated Garden Owner ID. The server re-reads that account and the private scope file each call; Discord-mapped accounts are not supported in Phase 1 because they require live Discord membership/role validation. Disabled Owners, missing/malformed configuration, inaccessible databases, and invalid scope fail closed. `service.env` is used only for explicitly named nonsecret keys (including guild and exclusions); the server never exposes raw environment files, tokens, passwords, API keys, or hashes.
-- Exact approved IDs only: general text archive/analytics, private staff archive, voice channels, and public knowledge source IDs are separate allowlists. No wildcard, arbitrary SQL, unrestricted schema inspection or arbitrary file read. General text/voice channel grants require current stored metadata; dashboard-managed and deployment message archive exclusions, including parent channels, are applied to general context. Staff channel content is only available via the separate staff grant. Analytics applies configured exclusions; voice reflects only completed live sessions and excludes configured users and ignored rows. Parent/role and live Discord permission changes are not independently verified by the connector: review grants when channel access changes and revoke scopes promptly. Historical staff channel IDs can be granted manually only after confirming entitlement.
-- The connector makes SQLite connections using `mode=ro` and `PRAGMA query_only=ON`, does not initialize or migrate schema, and sets a query deadline. Request size, result text, page size, offset, date range and allowlist lengths are bounded. Search is literal, not arbitrary SQL or FTS syntax. Public knowledge data must be enabled and have public visibility on both source and chunk. Deleted messages, bots, and webhooks are excluded from general archive searches; deleted staff messages and notes are excluded. Known credential patterns are redacted, but stored text remains untrusted and redaction is not a guarantee against all personal information. Return text is limited to 1,200 characters per field; results are for authorized analysis, not redistribution.
-- The only intentional tool-call write is an append-only operational `mcp-audit.log` beside the config (mode `0600`), recording time, owner ID, fixed tool name and outcome only. No arguments, prompts, retrieved content or raw errors are stored there. If the private audit log is unavailable, data is not returned. This is separate from Garden mutation audit history. Monitor/rotate the log privately; remove access and stop the MCP client when not needed.
+- The HTTPS endpoint is inactive until the protected active password-authenticated Garden Owner explicitly enables it. It requires the canonical HTTPS origin and a valid bearer credential on every request, rejects other browser origins, and never authenticates using a regular Garden session cookie. The admin page and its mutations require the protected Owner and CSRF validation; Discord-mapped roles and ordinary administrators cannot manage MCP.
+- Credentials have 256 bits of randomness, are displayed only once, stored as SHA-256 digests, expire after 1–365 days, and are individually revocable. All credentials use the same owner/guild grant. Disabling MCP immediately blocks every credential; re-enabling resumes unexpired, unrevoked credentials. Scope changes affect all existing credentials. Do not share tokens or put them in Git, logs, chat, screenshots, URLs or query parameters.
+- Exact ID allowlists for general message content/analytics, private staff archive, voice channels and enabled public knowledge are separate. General and staff archive IDs must not overlap. Private staff notes, aggregate AI usage, bank aggregates and nonsecret configuration have separate explicit opt-ins; individual tools also need to be selected. Catalog labels come from the stored Discord metadata and public knowledge sources; names and NSFW flags do not establish that a channel is public. Review current Discord permissions before approval; revoke scopes promptly if channel access changes. This transport does not independently verify live Discord role/channel ACLs. Existing analytics/voice/archive exclusions and parent restrictions are checked at runtime. Deleted, bot and webhook general messages are filtered as before; knowledge source and chunk must both remain enabled and public.
+- Tool reads use `mode=ro` and `PRAGMA query_only=ON`, bounded results, literal searches and query deadlines. No arbitrary SQL, bot actions, model API calls, private keys, passwords or raw environment data. Stored text is untrusted; credential redaction is best-effort, not a guarantee against other personal information. All returned content is for authorized analysis, not redistribution.
+- Only authorization management and metadata-only operational audit rows are written to the main database. Tool results are withheld if audit writing fails or a credential/grant changes during a query. Audit retains the latest 10,000 events (fixed tool/action, token ID, owner, time, outcome; no args, results or digests). Request bodies are capped at 64 KiB; per-process limits are 4 concurrent MCP requests and 60 requests/minute per credential. Configure Cloudflare machine-request rate limiting in addition to these limits. The new tables travel with the existing main database backup; protect backups and revoke credentials after restoring an older snapshot, which may otherwise restore previously revoked credentials.
+- The HTTPS route implements the 2025-11-25 Streamable HTTP handshake, JSON POST responses, independently authenticated stateless calls, and 405 for optional GET SSE / session deletion. It does not offer browser OAuth or MCP events. A client must support custom bearer headers or an appropriate bearer-token environment variable.
 
-## Connect to the existing host
+## 1. Deploy and configure the edge
 
-This service is shipped with the repo. Use the existing self-hosted Git deployment workflow, not Railway. It adds no application route or Python package dependency. If the approved source revision is already present in `~/broedenbot/source`, the standalone connector can run without restarting the app. Otherwise deploy the approved revision via `bebotdeploy` (follow the existing safe restart-window and release/health verification). The MCP process is separate from the deployed app container and uses the same persistent `state/` directory.
+Commit and push the reviewed revision; deploy using the existing self-hosted `bebotdeploy` workflow. It prepares the image, backs up the databases/assets, and verifies the running container/release. The existing `DASHBOARD_PUBLIC_URL=https://garden.broeden.com` and forwarded HTTPS settings must remain configured.
 
-### 1. Authorize the connector on the server
+**Cloudflare:** the Garden's Managed Challenge for website visitors must exclude only the exact Garden `/mcp` path, so machine requests do not receive browser HTML challenges. Do not disable authentication, TLS, the rest of the WAF, or site-wide protection. Keep the endpoint uncached, and configure a bounded rate limit for repeated requests to this path. If other bot protection challenges this route, adjust only that specific rule or use an appropriately protected machine-access policy supported by your client. An unauthenticated `POST https://garden.broeden.com/mcp` should return **401 JSON**, not HTML or a redirect; an HTTP request must not expose data. This change does not need a new DNS record, exposed inbound server port, or tunnel.
 
-On your Mac you can reuse the existing deploy SSH route directly:
+## 2. Authorize HTTPS MCP in The Garden
 
-```sh
-python3 -B "$HOME/Documents/BroEdenBot/scripts/broeden_mcp_connect.py" --setup
-```
+1. Sign in to the protected password Owner account and open **Settings → MCP Connections**.
+2. Review the stored catalog. Use exact IDs or search/select entries; enabled public knowledge can be bulk-selected explicitly. Choose general channels, voice channels and optional separate staff scopes, and select the corresponding tools. All scopes start empty except the health/channel catalog tools. The previous private SSH grant is not automatically published over HTTPS. To preserve it, enter the same previously approved IDs and flags, review selections and explicitly confirm them.
+3. Switch HTTPS MCP on, check the authorization acknowledgement, and save. The page provides a revision check to avoid overwriting a newer grant accidentally.
+4. Generate a named credential with an expiration (default 90 days); copy the displayed value privately. You cannot retrieve it again. If you lose it, revoke and create a replacement. Do not paste it into ChatGPT.
+5. Manage or disable the connection from the same page. Credential status, expiration, scope, and recent activity are shown there.
 
-This opens the server's interactive scope setup. It does not redeploy or restart the bot. When the setup asks for public knowledge sources, you can collect all enabled public source IDs without copying each row manually: in a separate Mac Terminal tab, run `python3 -B "$HOME/Documents/BroEdenBot/scripts/broeden_mcp_connect.py" --public-knowledge-ids`. Review the returned comma-separated list and paste it into the setup prompt if approved. It outputs IDs only, not knowledge content. If you need to replay approved answers, `--setup-from-stdin` invokes the same server setup without a terminal; it still validates the IDs and requires an explicit final save answer. Keep any production IDs and private configuration out of Git. After saving, run the same command with `--check` instead of `--setup` to verify noninteractive SSH and the server-side grant.
+## 3. Register in Codex
 
-From an authenticated terminal on the Linux host (not inside the bot container):
-
-```sh
-cd ~/broedenbot
-python3 -B source/scripts/broeden_mcp_setup.py
-```
-
-The setup detects the single active password Owner, reads the configured guild, and displays the stored channel and enabled public knowledge source IDs. Only enter the specific IDs you approve for each category. Enable staff notes, bank aggregates, configuration and AI usage separately if desired. All optional grants start disabled. The script creates a private `mcp-owner.json` only after confirmation, without overwriting an existing file. If setup needs to be performed manually, copy `source/docs/mcp-owner.json.example` to `~/broedenbot/mcp-owner.json` with mode `0600` and replace the intentionally invalid Owner/guild placeholders with verified IDs. Never commit the private configuration, logs, data or secrets, or paste them into ChatGPT.
-
-Validate the grant locally on the host:
+Codex supports a Streamable HTTP URL and a bearer-token environment variable. Create a new name for testing alongside your old SSH connector:
 
 ```sh
-python3 -B source/scripts/broeden_mcp_setup.py --check
+codex mcp add broeden_https --url https://garden.broeden.com/mcp --bearer-token-env-var BROEDEN_MCP_TOKEN
 ```
 
-The SSH account needs read access to the existing live databases and SQLite WAL/SHM sidecars, and private write access to its MCP audit log. Do not switch SQLite to immutable mode or copy the files out of the running server; that can miss recent committed data. If the account cannot read the files, ask the host administrator to arrange appropriately restricted access. Check the configured Compose environment and exclusions (including `service.env`) before approving scopes. If channel metadata is absent/stale, refresh it through Garden before configuring archive tools.
+The token must be in the **Codex app process' environment**, not just a random Terminal window. If that is impractical for the macOS desktop app, configure the Authorization header privately in the user's Codex configuration (not the repository) using the documented `http_headers` setting:
 
-### 2. Connect the Mac desktop client
-
-On the Mac, run (with an authenticated noninteractive SSH route):
-
-```sh
-codex mcp add broeden -- /usr/bin/python3 "$HOME/Documents/BroEdenBot/scripts/broeden_mcp_connect.py"
-codex mcp list
+```toml
+[mcp_servers.broeden_https]
+url = "https://garden.broeden.com/mcp"
+http_headers = { Authorization = "Bearer REPLACE_WITH_YOUR_PRIVATE_TOKEN" }
 ```
 
-Alternatively, in desktop Settings → MCP servers, add a **STDIO** server named `broeden`, command `/usr/bin/python3`, argument the absolute path to `scripts/broeden_mcp_connect.py` in your local checkout. Reload/restart the desktop app if needed. The helper reuses `bebotdeploy`'s existing SSH route (including its configured identity/proxy settings) without evaluating the remote shell alias. For a dedicated account, append `--ssh-target YOUR_SSH_ALIAS --server-root /absolute/path/to/broedenbot`. Make sure the host key is verified, authentication works without a prompt, and any network/tunnel prerequisites are running; MCP stdio cannot accept a password or MFA prompt. If the current SSH hostname cannot resolve, restore the existing network path before trying again.
+Use exactly one auth mechanism; remove the `bearer_token_env_var` line if using the private header configuration. Edit only the new server stanza in the user's configuration and restrict the file to the user (0600). A static header contains the credential in plaintext locally; use an environment-backed token or an appropriate secret store when possible. Do not run `codex mcp get` or share config output containing unmasked headers. Completely reopen Codex and start a new local conversation. An HTTPS endpoint is **not** by itself a guarantee that every managed ChatGPT/Cloud client supports custom MCP connections and bearer authentication.
 
-### 3. Verify end to end
+## 4. Verify the running release and access
 
-Make a safe `get_health` tool call in a new desktop session, then request `list_channels` and one approved `search_messages` or `get_message_activity` query. Confirm the results come from the production host, the audit log records the names/outcomes only, no unauthorized channel is readable, and the bot/dashboard remain healthy. The dashboard TCP listener check is not equivalent to application or Discord gateway readiness; continue using the established deploy health verification. A successful local fixture test is not evidence of production connectivity. Disable the connector by removing/renaming its private scope file or using `codex mcp remove broeden`; removing a client registration alone does not revoke another authorized SSH account.
+- Confirm `bebotdeploy` reports the expected revision and `/health` returns 200. Check the new static asset URLs from the actual Garden page return JavaScript/CSS with the correct MIME type and content hashes rather than an edge challenge.
+- Confirm unauthenticated MCP requests receive 401 JSON with `Cache-Control: private, no-store`. Authenticate using the new client and call `get_health`, `list_channels`, and an approved data query. Check the owner activity table contains fixed action/outcome metadata but no private content. Health reports database readability, dashboard TCP reachability, archive freshness and, when baked into the image, recorded release. It does not independently verify the Discord gateway.
+- Verify an unapproved channel, disabled tool, missing/invalid credential, revoked credential and disabled grant cannot retrieve data. Test revocation using a disposable test credential. Verify both the dashboard and bot stay healthy. After successful cutover, remove the old local SSH MCP configuration with `codex mcp remove broeden` and optionally rename the new connection; if desired arrange with the host administrator to retire the legacy private grant separately. The HTTPS toggle does not revoke legacy SSH access.
+- If a database snapshot is restored, temporarily disable the HTTPS endpoint and revoke/rotate all tokens before allowing access again. If the endpoint returns HTML, inspect the Cloudflare challenge/rules; if it returns 401, check token expiration, scope enablement and eligible Owner. Do not loosen access checks to resolve connection issues.
 
-## Tool reference
+## Tool catalog
 
-| Tool | Data | Scope |
-|---|---|---|
-| `get_health` | DB readability, dashboard TCP reachability, approved archive freshness | Owner |
-| `list_channels` | Approved IDs/names and stored metadata timestamp | Owner |
-| `search_messages` | Archived non-deleted human messages, excerpts, timestamps and Discord jump links | General channel IDs |
-| `search_staff_messages` | Archived staff messages and provenance | Separate staff channel IDs |
-| `find_members` | IDs and names observed in approved message analytics (not live roster) | Analytics channels |
-| `get_message_activity` | Daily message counts, active members, optional member filter | Analytics channels |
-| `get_voice_activity` | Completed recorded voice sessions, duration/countable time and active members (not imported or live sessions) | Voice IDs |
-| `get_staff_notes` | Non-deleted notes for an exact user ID | Separate explicit opt-in |
-| `search_knowledge` | Bounded excerpts from enabled public knowledge chunk/source pairs | Source IDs |
-| `get_ai_usage` | Aggregated request/token/failure/budget/cost statistics by command and model | Explicit opt-in |
-| `get_configuration` | Strictly validated allowlisted persisted/runtime values; not raw env | Explicit opt-in |
-| `get_bank_totals` | Single-server Bro Bank aggregate totals/balance; no donor identities or notes | Explicit opt-in |
+| Tool | Data | Required grant |
+| --- | --- | --- |
+| get_health | Live database readability, dashboard listener, freshness, recorded release | Tool selection |
+| list_channels | Approved stored channel metadata | Tool selection |
+| search_messages | Retained human messages in approved general channels | General IDs |
+| search_staff_messages | Retained staff messages | Separate staff IDs |
+| find_members | Member lookup from approved activity | General IDs |
+| get_message_activity | Daily message activity | General IDs |
+| get_voice_activity | Completed voice sessions | Voice IDs |
+| get_staff_notes | Undeleted notes for exact member ID | Explicit opt-in |
+| search_knowledge | Enabled public knowledge chunks | Public source IDs |
+| get_ai_usage | Guild aggregate usage/costs | Explicit opt-in |
+| get_configuration | Allowlisted nonsecret settings | Explicit opt-in |
+| get_bank_totals | Aggregate bank activity, no donor identities | Explicit opt-in |
 
-Archive searches support a maximum 90-day window; use `before_date` (exclusive UTC date) to page through older historical periods. All queries return at most 50 rows per page (daily analytics at most 90 days); `next_offset` indicates more results. Missing dates and channels are not proof of no activity. The stored sources may be incomplete; verify context against Discord before moderation decisions. AI usage is guild-scoped, so older entries that lack guild IDs are not included. Config values from environment or SQLite are not proof that an already running process reloaded them.
+All tools require individual selection. Search windows are at most 90 days, using exclusive UTC `before_date` for history; result pages are at most 50 rows (daily analytics at most 90). Stored sources may be incomplete; verify against Discord before moderation decisions.
+
+## Legacy SSH fallback
+
+The original server-side grant remains at `~/broedenbot/mcp-owner.json` (private owner-owned mode 0600). It is separate from the dashboard HTTPS grant, with its own `mcp-audit.log` containing metadata only. No need to create or modify it for HTTPS. For an existing authorized legacy client, `python3 -B scripts/broeden_mcp_connect.py --check` on the Mac verifies noninteractive SSH and the old grant. Interactive `--setup` remains available if a new legacy grant is needed; `--public-knowledge-ids` lists IDs only. Use the existing deployment SSH route, no TTY for normal MCP, no sudo, and never weaken host authentication. The legacy server reads the host's live bind-mounted databases and explicit service.env keys; the HTTPS service uses the actual dashboard container paths/environment. Retire the legacy grant only as an explicit separate host action after HTTPS works.
 
 ## Local validation
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_broeden_mcp.py -v
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_broeden_mcp*.py' -v
 ```
 
-The synthetic fixtures test stdio discovery and calls, every tool category, read-only enforcement, cross-guild and channel restrictions, dynamic Owner revocation, staff/knowledge visibility, deleted message filtering, credential redaction, historical windows, audit privacy, and SSH launch without a TTY. There are no dashboard UI changes.
+Synthetic tests cover both transports, per-tool/data scopes, owner and guild boundaries, CSRF, token creation/hash-only storage/expiration/revocation, revision conflicts, disabled access, protocol limits, audit privacy, and fail-closed audit errors.

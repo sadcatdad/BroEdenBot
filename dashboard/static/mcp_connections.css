@@ -1,0 +1,32 @@
+.mcp-content { min-width: 0; display: grid; gap: 1rem; }
+.mcp-content > .card { min-width: 0; margin: 0; }
+.mcp-content h3 { margin-top: 1rem; }
+.mcp-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.mcp-actions > input { flex: 1 1 15rem; min-width: 0; }
+.mcp-content label { min-width: 0; }
+.mcp-token-form { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; align-items: end; gap: .75rem; }
+.mcp-token-form label > input, .mcp-search-label > input { display: block; width: 100%; }
+.mcp-table { max-width: 100%; overflow-x: auto; }
+.mcp-revoke { display: flex; align-items: center; gap: .5rem; }
+.mcp-revoke label { display: flex; align-items: center; gap: .35rem; }
+.mcp-scope { border: 1px solid var(--border); border-radius: .5rem; margin: .5rem 0; min-width: 0; }
+.mcp-scope summary { cursor: pointer; padding: .65rem .75rem; }
+.mcp-scope summary .source-badge { margin-left: .5rem; }
+.mcp-scope-content { padding: 0 .75rem .75rem; min-width: 0; }
+.mcp-scope-content textarea { width: 100%; margin-bottom: .5rem; }
+.mcp-search-label { flex: 1 1 12rem; }
+.mcp-catalog { max-height: 16rem; overflow: auto; margin-top: .5rem; }
+.mcp-catalog-row { display: flex; align-items: center; gap: .5rem; padding: .375rem .25rem; border-bottom: 1px solid var(--border); cursor: pointer; }
+.mcp-catalog-row[hidden] { display: none; }
+.mcp-catalog-row input, .mcp-checkbox input, .mcp-revoke input { flex: 0 0 auto; width: 1rem; height: 1rem; margin: 0; }
+.mcp-catalog-name { display: grid; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.mcp-catalog-name strong { font-size: .9rem; }
+.mcp-catalog-name .muted { font-size: .8rem; }
+.mcp-checkbox-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem .75rem; }
+.mcp-checkbox { display: flex; align-items: start; gap: .5rem; overflow-wrap: anywhere; }
+.mcp-confirm { margin: 1rem 0; }
+.mcp-new-token { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .mcp-token-form, .mcp-checkbox-grid { grid-template-columns: minmax(0,1fr); }
+  .mcp-actions .button { flex-shrink: 0; }
+}

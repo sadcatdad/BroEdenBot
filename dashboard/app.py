@@ -27,6 +27,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from dashboard.auth import (
     OAUTH_STATE_KEY,
     OAUTH_STATE_ISSUED_KEY,
+    can_manage_mcp,
     csrf_is_valid,
     csrf_token,
     current_user,
@@ -92,6 +93,7 @@ from dashboard.reminders_manager import (
 from dashboard.scouts_routes import install_scout_routes
 from dashboard.automations_routes import install_automation_routes
 from dashboard.member_verification_routes import install_member_verification_routes
+from dashboard.mcp_routes import install_mcp_routes
 from dashboard.event_drops_routes import install_event_drop_routes
 from dashboard.events_manager import (
     MAX_EVENT_IMAGE_BYTES,
@@ -421,7 +423,8 @@ def required_permission(path: str, method: str) -> str | None:
     if path == "/scouts" or path.startswith("/scouts/"):
         # Scout routes apply independent capabilities after live membership checks.
         return "scouts.access"
-    if path in {"/health", "/login", "/logout", "/view-mode"} or path.startswith("/auth/discord/") or path.startswith("/static/"):
+    # /mcp is a machine endpoint with its own per-request bearer authorization.
+    if path in {"/health", "/login", "/logout", "/view-mode", "/mcp"} or path.startswith("/auth/discord/") or path.startswith("/static/"):
         return None
     if path == "/operations/verification":
         return "verification.manage"
@@ -552,7 +555,7 @@ class DashboardPermissionMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith(("/events", "/scouts", "/automations", "/api/automations", "/operations/verification")):
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["Pragma"] = "no-cache"
-        if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/login", "/logout"}:
+        if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/login", "/logout", "/mcp"}:
             user = current_user(request) if is_authenticated(request) else {}
             record_audit(
                 actor_user_id=user.get("id"),
@@ -644,6 +647,7 @@ def template_context(request: Request, **values: Any) -> dict[str, Any]:
         "current_user": current_user(request) if is_authenticated(request) else None,
         "can_write": has_write_access(request),
         "can_manage_users": is_admin(request),
+        "can_manage_mcp": can_manage_mcp(request),
         "permissions": permissions,
         "has_scout_access": any(p.startswith("scouts.") for p in permissions),
         "can": lambda permission: permission in permissions,
@@ -4974,6 +4978,7 @@ install_event_drop_routes(app, templates, template_context)
 install_scout_routes(app, templates, template_context)
 install_automation_routes(app, templates, template_context)
 install_member_verification_routes(app, templates, template_context)
+install_mcp_routes(app, templates, template_context, dashboard_enabled, dashboard_public_url)
 
 
 def main() -> None:

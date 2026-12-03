@@ -2709,9 +2709,9 @@ zip -r BroEdenBot-safe.zip BroEdenBot \
      '*/assets/*.ttf'
 ```
 
-## Bro Eden MCP (Phase 1, read-only)
+## Bro Eden MCP (read-only, HTTPS)
 
-The private, owner-only MCP connector exposes named read-only tools for the ChatGPT/Codex desktop app over the existing self-hosted SSH route. It reads live SQLite data only within explicitly approved scopes: message/staff context, member/activity and voice statistics, enabled public knowledge, AI usage, nonsecret configuration, bank aggregates and health. It does not send Discord messages, change bot configuration, execute arbitrary SQL, start a second bot, or require model API calls. Each tool call rechecks the active protected Garden Owner and scope file; data is returned only after a private metadata-only audit log is recorded. No new public endpoint or dependency is required. The connector is disabled until the host Owner creates a private scope file and configures the desktop client. See [Bro Eden MCP setup and verification](docs/broeden-mcp.md).
+The Garden provides a Streamable HTTP MCP endpoint at the canonical HTTPS Garden origin + `/mcp` for Codex and compatible bearer-authenticated clients. The endpoint is disabled by default. The protected password-authenticated Garden Owner manages the shared exact-ID allowlists, individual tool switches, expiring/revocable bearer credentials and metadata-only activity under **Settings → MCP Connections**. A browser session alone never authenticates an MCP request; tokens are shown once and stored only as SHA-256 digests. Every request rechecks the Owner, guild, active credential, grant revision and applicable data exclusions. The existing read-only SQLite queries provide scoped message/staff context, member/activity and voice statistics, enabled public knowledge, AI usage, nonsecret configuration, bank aggregates and health. No Discord actions, settings mutations, arbitrary SQL, second bot, model API calls or new hosting are required. The existing SSH connector remains an independent legacy fallback; its grant is not automatically activated for HTTPS. See [Bro Eden MCP setup, Cloudflare ingress, and verification](docs/broeden-mcp.md).
 
 ## Self-hosted Docker deployment
 
@@ -2722,6 +2722,30 @@ This shortcut connects to the server and runs `~/broedenbot/deploy-from-git.sh`.
 Enter the server's sudo password when prompted. A successful run ends with
 `BOT DEPLOY VERIFIED` and the deployed commit ID. This updates both the bot and
 The Garden; the public website has its own independent deployment command.
+
+### Cloudflare ingress
+
+`broeden.com` and `garden.broeden.com` use an outbound Cloudflare Tunnel. The
+Cloudflare zone redirects HTTP to HTTPS, requires TLS 1.2 or later, and blocks
+identified AI crawlers. Its web application firewall blocks common probe paths
+and presents a Managed Challenge for browser page visits to either hostname.
+Cloudflare can verify visitors automatically and uses a 30-minute challenge
+passage. Health checks, the Discord OAuth callback, and static assets are outside
+the splash rule. Exclude the exact Garden `/mcp` path from the browser splash
+rule before using HTTPS MCP; retain TLS, WAF protection and a bounded edge
+request rate, and never cache MCP responses. A separate rate limit blocks repeated
+requests to `/login` and `/auth/discord/login`. When changing edge rules, verify the splash screen, Garden
+health at `/health`, and the Discord sign-in redirect.
+
+The separate SSH hostname `ssh.broeden.com` requires Cloudflare Access and the
+server's existing SSH authentication. On a client with `cloudflared` installed,
+use `cloudflared access ssh --hostname %h` as the SSH `ProxyCommand` for that
+hostname. Verify the host key against the existing trusted entry.
+
+The server and network administrator controls direct SSH firewall rules and
+router port forwarding. A cutover to tunnel-only SSH also requires testing the
+deployment shortcuts and any retained legacy SSH MCP connection on their new
+route. The HTTPS MCP connection uses the Garden tunnel instead.
 
 For a quick restart of the **currently deployed image**, install the companion
 Mac terminal shortcut once:

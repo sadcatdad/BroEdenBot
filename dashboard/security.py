@@ -22,6 +22,7 @@ LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 300
 MAX_LOGIN_CLIENTS = 1024
 FORM_BODY_LIMIT = 1024 * 1024
+MCP_BODY_LIMIT = 64 * 1024
 FORM_FIELD_LIMIT = 1000
 UPLOAD_BODY_LIMIT = 12 * 1024 * 1024
 DROP_BODY_LIMIT = 81 * 1024 * 1024  # Ten 8 MiB images plus form metadata.
@@ -105,8 +106,8 @@ class DashboardSecurityMiddleware:
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
         headers = Headers(scope=scope)
-        limit = FORM_BODY_LIMIT
-        if headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        limit = MCP_BODY_LIMIT if path == "/mcp" else FORM_BODY_LIMIT
+        if path != "/mcp" and headers.get("content-type", "").lower().startswith("multipart/form-data"):
             limit = (
                 DROP_BODY_LIMIT
                 if path.startswith("/events/drops")

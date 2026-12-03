@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ static_asset_url(request, 'mcp_connections.css') }}">
+<script src="{{ static_asset_url(request, 'mcp_connections.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Owner-only integration</p><h1>MCP Connections</h1>
+    <p class="muted">Connect an authorized AI client to selected Bro Eden data through The Garden over HTTPS. No SSH or bot actions.</p></div>
+</div>
+<div class="settings-layout">
+  {% include "_settings_nav.html" %}
+  <div class="mcp-content">
+    {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+    {% if notice %}<div class="alert success" role="status">{{ notice }}</div>{% endif %}
+    {% if new_token %}
+    <section class="card mcp-new-token">
+      <h2>Copy your new access token</h2>
+      <p>This is the only time the full token is displayed. Store it privately in your MCP client, not in chat, Git, screenshots or a shared file.</p>
+      <label for="mcp-new-token">Bearer token</label>
+      <div class="mcp-actions">
+        <input id="mcp-new-token" type="text" readonly autocomplete="off" spellcheck="false" value="{{ new_token }}">
+        <button type="button" class="button secondary" data-mcp-copy="mcp-new-token">Copy token</button>
+      </div>
+      <p class="muted" role="status" data-mcp-copy-status></p>
+    </section>
+    {% endif %}
+    <section class="card settings-section">
+      <div class="section-heading">
+        <div><h2>HTTPS connection</h2><p class="muted">Streamable HTTP · read-only · bearer authentication</p></div>
+        <span class="source-badge">{{ 'Enabled' if mcp.enabled else 'Disabled' }}</span>
+      </div>
+      <div class="metric-strip card-grid compact-grid">
+        <article class="card soft-card"><p class="label">Active credentials</p><p class="metric">{{ mcp.active_count }}</p></article>
+        <article class="card soft-card"><p class="label">Selected tools</p><p class="metric">{{ mcp.scope.enabled_tools|length }}</p></article>
+        <article class="card soft-card"><p class="label">Approved general channels</p><p class="metric">{{ mcp.scope.channel_ids|length }}</p></article>
+        <article class="card soft-card"><p class="label">Knowledge sources</p><p class="metric">{{ mcp.scope.knowledge_source_ids|length }}</p></article>
+      </div>
+      {% if endpoint %}
+      <label for="mcp-endpoint">MCP endpoint</label>
+      <div class="mcp-actions"><input id="mcp-endpoint" readonly value="{{ endpoint }}"><button class="button secondary" type="button" data-mcp-copy="mcp-endpoint">Copy URL</button></div>
+      <p class="muted" role="status" data-mcp-copy-status></p>
+      {% else %}<div class="alert error">A canonical HTTPS Garden URL must be configured before MCP can be enabled.</div>{% endif %}
+      <details class="technical-details">
+        <summary>Connect Codex</summary>
+        <p>Use the Streamable HTTP transport and the endpoint above. Supply your private token as an Authorization bearer header or through the client's bearer-token environment variable. If your existing connector uses SSH, replace that connection after testing this one.</p>
+        <p>The Cloudflare edge must allow machine requests to the exact <code>/mcp</code> path without a browser challenge. Keep HTTPS, WAF protection and rate limits in place.</p>
+        <p>Authentication grants access to all currently approved scopes. Never give a token to another person or put it in a public repository.</p>
+      </details>
+    </section>
+    <section class="card settings-section">
+      <div class="section-heading"><div><h2>Access tokens</h2><p class="muted">Each credential is individually revocable and expires automatically. Disabled MCP blocks every token.</p></div></div>
+      {% if mcp.enabled and endpoint %}
+      <form class="mcp-token-form" method="post" action="{{ url_for('create_mcp_token') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label>Token name<input name="label" required maxlength="80" placeholder="e.g. My Mac" autocomplete="off"></label>
+        <label>Expires in (days)<input name="days" type="number" min="1" max="365" value="90" required></label>
+        <button class="button" type="submit">Generate token</button>
+      </form>
+      {% else %}<p class="muted">Review and enable the access scope below before generating a token.</p>{% endif %}
+      {% if mcp.tokens %}
+      <div class="table-wrap mcp-table"><table>
+        <thead><tr><th>Credential</th><th>Status</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
+        <tbody>{% for token in mcp.tokens %}
+          <tr><td><strong>{{ token.label }}</strong><div class="muted">ID {{ token.id }}</div></td><td><span class="source-badge">{{ token.status }}</span></td><td>{{ token.created_at|friendly_datetime }}</td><td>{{ token.expires_at|friendly_datetime }}</td>
+            <td>{% if token.status != 'Revoked' %}<form method="post" class="mcp-revoke" action="{{ url_for('revoke_mcp_token', token_id=token.id) }}">
+              <input type="hidden" name="csrf" value="{{ csrf_token }}"><label><input type="checkbox" name="confirm" value="yes" required> Confirm</label><button class="button secondary" type="submit">Revoke</button>
+            </form>{% else %}—{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="empty-state">No tokens created yet.</p>{% endif %}
+    </section>
+    <section class="card settings-section">
+      <div class="section-heading"><div><h2>Access scope</h2><p class="muted">Select exact channels, knowledge sources and tools. All tokens share this grant; scope edits affect existing credentials immediately.</p></div></div>
+      <form method="post" action="{{ url_for('save_mcp_scope') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="revision" value="{{ mcp.revision }}">
+        <div class="settings-list">
+          <div class="setting-field">
+            <div class="setting-copy"><label for="mcp-enabled">HTTPS MCP enabled</label><p>Disable to interrupt all access without deleting credentials. Only enable after reviewing your data selections.</p></div>
+            <div class="setting-control"><input type="checkbox" role="switch" name="enabled" id="mcp-enabled" value="yes" {{ 'checked' if form_values.enabled else '' }}></div>
+          </div>
+        </div>
+        <p class="muted">General access is not automatically public. Check the actual Discord permissions and select only content authorized for AI processing. Staff messages and notes are separate opt-ins. Missing or disabled sources cannot be newly approved.</p>
+        {% for key, label in scope_labels.items() %}
+        <details class="mcp-scope" data-mcp-scope {% if error %}open{% endif %}>
+          <summary><strong>{{ label }}</strong><span class="source-badge" data-mcp-count>{{ mcp.scope[key]|length }} selected</span></summary>
+          <div class="mcp-scope-content">
+            {% if key == 'staff_channel_ids' %}<p class="muted">Private archive contents may contain sensitive information. Never overlap these IDs with general channels.</p>{% endif %}
+            {% if key == 'knowledge_source_ids' %}<p class="muted">Only enabled public knowledge is listed; disabled or staff-only sources are excluded.</p>{% endif %}
+            <label for="mcp-ids-{{ key }}">Exact approved IDs (comma-separated)</label>
+            <textarea id="mcp-ids-{{ key }}" name="{{ key }}" rows="2" maxlength="12000" spellcheck="false" data-mcp-ids>{{ form_values[key] }}</textarea>
+            <div class="mcp-actions"><label class="mcp-search-label">Search catalog<input type="search" data-mcp-filter placeholder="Name, category or ID" autocomplete="off"></label>
+              {% if key == 'knowledge_source_ids' %}<button type="button" class="button secondary" data-mcp-select-shown>Select shown</button>{% endif %}
+              <button type="button" class="button secondary" data-mcp-clear>Clear selection</button>
+            </div>
+            <div class="mcp-catalog" role="group" aria-label="{{ label }} catalog">
+              {% for item in mcp.catalog[key] %}
+                <label class="mcp-catalog-row" data-mcp-row>
+                  <input type="checkbox" disabled data-mcp-id="{{ item.id }}" aria-label="Select {{ item.name }} ({{ item.id }})">
+                  <span class="mcp-catalog-name"><strong>{{ item.name }}</strong><span class="muted">{{ item.parent_name or '' }}{% if item.type %} · {{ item.type }}{% endif %} · {{ item.id }}</span></span>
+                  {% if item.nsfw %}<span class="source-badge">NSFW</span>{% endif %}
+                </label>
+              {% else %}<p class="empty-state">No eligible catalog entries.</p>{% endfor %}
+            </div>
+            <noscript><p class="muted">Copy exact IDs from the catalog into the text field above.</p></noscript>
+          </div>
+        </details>
+        {% endfor %}
+        <h3>Additional data permissions</h3>
+        <div class="mcp-checkbox-grid">
+          {% for key,label in flag_labels.items() %}
+          <label class="mcp-checkbox"><input type="checkbox" name="{{ key }}" value="yes" {{ 'checked' if form_values[key] else '' }}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+        <h3>Allowed MCP tools</h3>
+        <p class="muted">A selected tool also requires its matching data scope. Unchecked tools cannot be called even if their data scope is approved.</p>
+        <div class="mcp-checkbox-grid">
+          {% for key,label in tool_labels.items() %}
+          <label class="mcp-checkbox"><input type="checkbox" name="enabled_tools" value="{{ key }}" {{ 'checked' if key in form_values.enabled_tools else '' }}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+        <div class="mcp-confirm"><label class="mcp-checkbox"><input type="checkbox" name="confirm" value="yes" required><span>I reviewed these permissions and authorize the selected data for this MCP connection.</span></label></div>
+        <div class="mcp-actions"><button class="button" type="submit">Save access scope</button><span class="muted">Last saved: {{ mcp.updated_at|friendly_datetime }}</span></div>
+      </form>
+    </section>
+    <section class="card">
+      <div class="section-heading"><div><h2>Connection activity</h2><p class="muted">Recent operational metadata only. No message contents, search arguments or credentials are retained here.</p></div></div>
+      {% if mcp.audit %}
+      <div class="table-wrap mcp-table"><table>
+        <thead><tr><th>Time</th><th>Credential</th><th>Action</th><th>Outcome</th></tr></thead>
+        <tbody>{% for event in mcp.audit %}<tr><td>{{ event.created_at|friendly_datetime }}</td><td>{{ event.token_id or 'Owner' }}</td><td>{{ tool_labels.get(event.action, {'scope.save':'Scope change','token.create':'Token created','token.revoke':'Token revoked','initialize':'Connect','tools/list':'Tool discovery'}.get(event.action, event.action)) }}</td><td><span class="source-badge">{{ event.outcome }}</span></td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="empty-state">No connection activity yet.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

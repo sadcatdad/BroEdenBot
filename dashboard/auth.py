@@ -188,6 +188,14 @@ def is_admin(request: Request) -> bool:
     return has_permission(request, "access.manage")
 
 
+def can_manage_mcp(request: Request) -> bool:
+    """Only the protected password Owner, never a delegated role assignment."""
+    user = _database_user(request)
+    return bool(user and request.session.get(SESSION_PROVIDER_KEY) == "password"
+                and user.get("role") == "owner" and user.get("auth_provider") == "password"
+                and user.get("access_source") == "legacy")
+
+
 def current_permissions(request: Request) -> set[str]:
     user = _database_user(request)
     if user is None:
