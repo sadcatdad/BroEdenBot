@@ -2746,6 +2746,14 @@ server's existing SSH authentication. On a client with `cloudflared` installed,
 use `cloudflared access ssh --hostname %h` as the SSH `ProxyCommand` for that
 hostname. Verify the host key against the existing trusted entry.
 
+If the Mac's `bebotdeploy` alias times out on direct SSH, it can use this Access
+route instead. In `~/.zshrc`, point the alias to `ssh.broeden.com` on port 22
+with the `ProxyCommand` above. Keep `StrictHostKeyChecking=yes` and set
+`HostKeyAlias` to the server's trusted `known_hosts` entry, including the port
+for the direct endpoint when applicable. Open a new Mac Terminal tab, complete
+the Cloudflare sign-in if prompted, and run `bebotdeploy --plan` to verify the
+route and deployment paths before deploying.
+
 The server and network administrator controls direct SSH firewall rules and
 router port forwarding. A cutover to tunnel-only SSH also requires testing the
 deployment shortcuts and any retained legacy SSH MCP connection on their new
