@@ -3,6 +3,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -11,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from dashboard.app import app
-from dashboard.auth import login_user
+from dashboard.auth import login_user, session_max_age
 from dashboard.oauth import DiscordOAuthError
 from dashboard.users import (
     authenticate_password,
@@ -44,6 +45,7 @@ class DashboardOAuthTests(unittest.TestCase):
                 "DASHBOARD_DISCORD_ALLOWED_USER_IDS": "111111111111111111",
                 "DASHBOARD_DISCORD_ALLOWED_ROLE_IDS": "",
                 "DASHBOARD_DISCORD_DEFAULT_ROLE": "admin",
+                "DASHBOARD_DISCORD_REVERIFY_MINUTES": "60",
             },
             clear=False,
         )
@@ -318,6 +320,52 @@ class DashboardOAuthTests(unittest.TestCase):
         settings = self.client.get("/settings")
         self.assertNotIn("DISCORD_OAUTH_CLIENT_SECRET", settings.text)
         self.assertNotIn("never-render-this-secret", settings.text)
+
+    def expire_membership_check(self):
+        identity = {"id": "111111111111111111", "username": "approved"}
+        callback = self.oauth_callback(identity)
+        self.assertIn(f"Max-Age={session_max_age()}", callback.headers["set-cookie"])
+        stored = next(user for user in list_dashboard_users() if user["discord_user_id"] == identity["id"])
+        expired = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("UPDATE dashboard_users SET discord_verified_at=? WHERE id=?", (expired, stored["id"]))
+        return identity, stored, expired
+
+    def test_due_membership_check_recovers_after_discord_unavailable(self):
+        identity, stored, expired = self.expire_membership_check()
+        with patch("dashboard.auth.fetch_session_member", side_effect=DiscordOAuthError("Unavailable")):
+            response = self.client.get("/settings", follow_redirects=False)
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("expires=Thu, 01 Jan 1970", response.headers["set-cookie"])
+        member = {"user": identity, "roles": ["777777777777777777"]}
+        with patch("dashboard.auth.fetch_session_member", return_value=member) as check:
+            self.assertEqual(self.client.get("/settings", follow_redirects=False).status_code, 200)
+            self.assertEqual(self.client.get("/settings", follow_redirects=False).status_code, 200)
+        check.assert_awaited_once_with("999999999999999999", identity["id"])
+        current = next(user for user in list_dashboard_users() if user["id"] == stored["id"])
+        self.assertGreater(current["discord_verified_at"], expired)
+        self.assertEqual(current["last_login_at"], stored["last_login_at"])
+
+    def test_due_membership_check_clears_confirmed_lost_membership(self):
+        _, stored, _ = self.expire_membership_check()
+        with patch("dashboard.auth.fetch_session_member", side_effect=PermissionError("Left guild")):
+            response = self.client.get("/settings", follow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers["location"].endswith("/login"))
+        self.assertIn("expires=Thu, 01 Jan 1970", response.headers["set-cookie"])
+        current = next(user for user in list_dashboard_users() if user["id"] == stored["id"])
+        self.assertEqual(current["discord_verification_status"], "revoked")
+
+    def test_due_membership_check_revokes_role_based_access_before_serving(self):
+        identity, stored, _ = self.expire_membership_check()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("UPDATE dashboard_users SET access_source='discord_role' WHERE id=?", (stored["id"],))
+        with patch.dict(os.environ, {"DASHBOARD_DISCORD_ALLOWED_USER_IDS": ""}), patch(
+            "dashboard.auth.fetch_session_member", return_value={"user": identity, "roles": []},
+        ):
+            response = self.client.get("/settings", follow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers["location"].endswith("/login"))
 
 
 if __name__ == "__main__":

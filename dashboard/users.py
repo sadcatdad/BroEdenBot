@@ -244,7 +244,9 @@ def parse_allowed_discord_role_ids() -> set[str]:
     }
 
 
-def upsert_discord_user(identity: dict[str, Any]) -> dict[str, Any]:
+def upsert_discord_user(
+    identity: dict[str, Any], *, refresh: tuple[int, str | None] | None = None,
+) -> dict[str, Any]:
     initialize_dashboard_users()
     discord_user_id = str(identity.get("id", "")).strip()
     if not discord_user_id.isdigit():
@@ -281,18 +283,26 @@ def upsert_discord_user(identity: dict[str, Any]) -> dict[str, Any]:
     global_name = str(identity.get("global_name") or "").strip()[:100] or None
     avatar = str(identity.get("avatar") or "").strip()[:200] or None
     with _connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         existing = connection.execute(
             "SELECT * FROM dashboard_users WHERE discord_user_id = ?",
             (discord_user_id,),
         ).fetchone()
+        if refresh and (existing is None or int(existing["id"]) != refresh[0]):
+            raise PermissionError("This dashboard user is unavailable.")
         if existing is not None:
             if str(existing["status"]).casefold() != "active":
                 raise PermissionError("This dashboard user is disabled.")
+            if refresh and existing["discord_verification_status"] != "verified":
+                raise PermissionError("Discord access is no longer verified.")
+            if refresh and existing["discord_verified_at"] != refresh[1]:
+                return dict(existing)
             access_source = str(existing["access_source"] or "legacy").casefold()
             if access_source in {"discord_role", "direct"} and not (
                 direct_allowed or mapped_role_allowed or legacy_role_allowed
             ):
-                sync_discord_role_assignments(int(existing["id"]), role_ids)
+                sync_discord_role_assignments(int(existing["id"]), role_ids, connection=connection)
+                connection.commit()
                 raise PermissionError(
                     "Your current Discord account and roles no longer grant dashboard access."
                 )
@@ -311,21 +321,20 @@ def upsert_discord_user(identity: dict[str, Any]) -> dict[str, Any]:
                 UPDATE dashboard_users
                 SET discord_username = ?, discord_global_name = ?,
                     discord_avatar = ?, auth_provider = 'discord',
-                    last_login_at = ?, updated_at = ?, discord_guild_id = ?,
+                    last_login_at = COALESCE(?, last_login_at), updated_at = ?, discord_guild_id = ?,
                     discord_role_ids_json = ?, discord_verified_at = ?,
                     discord_verification_status = 'verified',
                     access_source = ?, role = ?
                 WHERE id = ?
                 """,
                 (
-                    username, global_name, avatar, now, now, guild_id,
+                    username, global_name, avatar, None if refresh else now, now, guild_id,
                     json.dumps(role_ids), now,
                     next_source, next_role,
                     existing["id"],
                 ),
             )
-            connection.commit()
-            sync_discord_role_assignments(int(existing["id"]), role_ids)
+            sync_discord_role_assignments(int(existing["id"]), role_ids, connection=connection)
             return dict(
                 connection.execute(
                     "SELECT * FROM dashboard_users WHERE id = ?",
@@ -365,15 +374,22 @@ def upsert_discord_user(identity: dict[str, Any]) -> dict[str, Any]:
                 "direct" if direct_allowed else "discord_role",
             ),
         )
-        connection.commit()
         user = dict(
             connection.execute(
                 "SELECT * FROM dashboard_users WHERE id = ?",
                 (cursor.lastrowid,),
             ).fetchone()
         )
-        sync_discord_role_assignments(int(user["id"]), role_ids)
+        sync_discord_role_assignments(int(user["id"]), role_ids, connection=connection)
         return user
+
+
+def revoke_discord_verification(user_id: int, verified_at: str | None) -> None:
+    with _connect() as connection:
+        connection.execute("""
+            UPDATE dashboard_users SET discord_verification_status='revoked'
+            WHERE id=? AND auth_provider='discord' AND discord_verified_at IS ?
+        """, (user_id, verified_at))
 
 
 def list_dashboard_users() -> list[dict[str, Any]]:

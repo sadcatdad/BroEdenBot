@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
@@ -785,11 +786,14 @@ def access_management_scope(user_id: int) -> dict[str, Any]:
     }
 
 
-def sync_discord_role_assignments(user_id: int, discord_role_ids: Iterable[str]) -> list[str]:
+def sync_discord_role_assignments(
+    user_id: int, discord_role_ids: Iterable[str], *, connection: Optional[sqlite3.Connection] = None,
+) -> list[str]:
     """Replace mapped Discord-derived assignments and return applied role names."""
-    initialize_rbac_schema()
+    if connection is None:
+        initialize_rbac_schema()
     role_ids = {str(value).strip() for value in discord_role_ids if str(value).strip().isdigit()}
-    with _connect() as connection:
+    with (nullcontext(connection) if connection is not None else _connect()) as connection:
         connection.execute(
             "DELETE FROM dashboard_user_role_assignments WHERE user_id = ? AND source = 'discord'",
             (int(user_id),),
@@ -816,7 +820,6 @@ def sync_discord_role_assignments(user_id: int, discord_role_ids: Iterable[str])
                 """,
                 (int(user_id), int(row["role_id"]), str(row["discord_role_id"])),
             )
-        connection.commit()
         return sorted({str(row["name"]) for row in rows})
 
 

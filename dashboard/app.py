@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -24,6 +25,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from dashboard.auth import (
     OAUTH_STATE_KEY,
+    OAUTH_STATE_ISSUED_KEY,
     csrf_is_valid,
     csrf_token,
     current_user,
@@ -34,6 +36,8 @@ from dashboard.auth import (
     is_authenticated,
     login_user,
     logout_user,
+    refresh_discord_session,
+    session_max_age,
 )
 from dashboard.assets import static_asset_url
 from dashboard.security import (
@@ -490,6 +494,15 @@ def required_permission(path: str, method: str) -> str | None:
 class DashboardPermissionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         permission = required_permission(request.url.path, request.method)
+        if dashboard_enabled() and (permission or request.url.path == "/view-mode"
+                                    or (request.url.path == "/login" and request.method == "GET")):
+            try:
+                await refresh_discord_session(request)
+            except DiscordOAuthError:
+                return JSONResponse(
+                    {"detail": "Discord membership could not be checked right now. Your Garden session is still active. Try again shortly."},
+                    status_code=503, headers={"Retry-After": "30"},
+                )
         if permission:
             if not dashboard_enabled() or not is_authenticated(request):
                 return RedirectResponse(
@@ -575,7 +588,7 @@ app.add_middleware(
     secret_key=os.getenv("DASHBOARD_SECRET_KEY", "").strip()
     or "dashboard-disabled",
     session_cookie="broeden_dashboard_session",
-    max_age=60 * 60 * 12,
+    max_age=session_max_age(),
     same_site="lax",
     # Set DASHBOARD_COOKIE_SECURE=true when the dashboard is served over HTTPS
     # (e.g. behind a TLS reverse proxy) so the session cookie is only sent over
@@ -852,6 +865,7 @@ async def discord_login(request: Request) -> Response:
         )
     state_token = secrets.token_urlsafe(32)
     request.session[OAUTH_STATE_KEY] = state_token
+    request.session[OAUTH_STATE_ISSUED_KEY] = int(time.time())
     return RedirectResponse(
         url=discord_authorize_url(state_token),
         status_code=status.HTTP_302_FOUND,
@@ -866,6 +880,7 @@ async def discord_callback(
     error: Optional[str] = None,
 ) -> Response:
     expected_state = str(request.session.pop(OAUTH_STATE_KEY, ""))
+    issued_at = request.session.pop(OAUTH_STATE_ISSUED_KEY, 0)
     if error:
         record_audit(
             actor_label="anonymous", action="auth.login.failed",
@@ -877,7 +892,7 @@ async def discord_callback(
             error="Discord login was canceled.",
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
-    if not expected_state or not state:
+    if not expected_state or not state or not 0 <= time.time() - issued_at <= 600:
         record_audit(
             actor_label="anonymous", action="auth.login.failed",
             target_type="auth_provider", target_id="discord",

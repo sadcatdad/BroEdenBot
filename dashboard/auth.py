@@ -6,9 +6,11 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
+from starlette.concurrency import run_in_threadpool
 
+from dashboard.oauth import fetch_session_member
 from dashboard.rbac import permissions_for_user, role_names_for_user
-from dashboard.users import authenticate_password, get_user_by_id
+from dashboard.users import authenticate_password, get_user_by_id, revoke_discord_verification, upsert_discord_user
 
 
 SESSION_USER_KEY = "dashboard_user"
@@ -19,6 +21,18 @@ SESSION_PROVIDER_KEY = "auth_provider"
 SESSION_DISCORD_USER_ID_KEY = "discord_user_id"
 CSRF_TOKEN_KEY = "csrf_token"
 OAUTH_STATE_KEY = "discord_oauth_state"
+OAUTH_STATE_ISSUED_KEY = "discord_oauth_issued_at"
+
+
+def bounded_env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        return max(minimum, min(int(os.getenv(name, str(default))), maximum))
+    except ValueError:
+        return default
+
+
+def session_max_age() -> int:
+    return 86400 * bounded_env_int("DASHBOARD_SESSION_DAYS", 7, 1, 30)
 
 
 def configured_username() -> str:
@@ -89,31 +103,50 @@ def _database_user(request: Request) -> dict | None:
             request.session.clear()
             request.state.dashboard_database_user = {}
             return None
-        raw_verified_at = str(user.get("discord_verified_at") or "")
-        try:
-            verified_at = datetime.fromisoformat(raw_verified_at.replace("Z", "+00:00"))
-            if verified_at.tzinfo is None:
-                verified_at = verified_at.replace(tzinfo=timezone.utc)
-        except ValueError:
-            request.session.clear()
-            request.state.dashboard_database_user = {}
-            return None
-        try:
-            max_age_minutes = max(
-                5,
-                min(
-                    int(os.getenv("DASHBOARD_DISCORD_REVERIFY_MINUTES", "60")),
-                    24 * 60,
-                ),
-            )
-        except ValueError:
-            max_age_minutes = 60
-        if datetime.now(timezone.utc) - verified_at > timedelta(minutes=max_age_minutes):
-            request.session.clear()
-            request.state.dashboard_database_user = {}
-            return None
     request.state.dashboard_database_user = user
     return user
+
+
+def discord_recheck_due(user: dict) -> bool:
+    try:
+        verified = datetime.fromisoformat(str(user.get("discord_verified_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if verified.tzinfo is None:
+        verified = verified.replace(tzinfo=timezone.utc)
+    minutes = bounded_env_int("DASHBOARD_DISCORD_REVERIFY_MINUTES", 60, 5, 1440)
+    age = datetime.now(timezone.utc) - verified
+    return age < timedelta(0) or age >= timedelta(minutes=minutes)
+
+
+async def refresh_discord_session(request: Request) -> None:
+    if SESSION_USER_ID_KEY not in request.session:
+        return
+    user = _database_user(request)
+    if not user or user.get("auth_provider") != "discord":
+        return
+    guild = os.getenv("GUILD_ID", "").strip()
+    member_id = str(user.get("discord_user_id") or "")
+    scope_changed = str(user.get("discord_guild_id") or "") not in {"", guild}
+    if not scope_changed and not discord_recheck_due(user):
+        return
+    if request.session.get(SESSION_PROVIDER_KEY) != "discord" or request.session.get(SESSION_DISCORD_USER_ID_KEY) != member_id:
+        logout_user(request)
+        request.state.dashboard_database_user = {}
+        return
+    account = (int(user["id"]), user.get("discord_verified_at"))
+    try:
+        member = await fetch_session_member(guild, member_id)
+        refreshed = await run_in_threadpool(
+            upsert_discord_user, {**member["user"], "_guild_id": guild, "_guild_member": member}, refresh=account,
+        )
+    except PermissionError:
+        await run_in_threadpool(revoke_discord_verification, *account)
+        logout_user(request)
+        request.state.dashboard_database_user = {}
+    else:
+        request.state.dashboard_database_user = refreshed
+        request.session["discord_verified_at"] = refreshed["discord_verified_at"]
 
 
 def is_authenticated(request: Request) -> bool:

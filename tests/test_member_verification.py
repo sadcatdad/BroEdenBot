@@ -44,9 +44,10 @@ def verification(monkeypatch, tmp_path):
             {"id": RULES, "name": "rules", "type": "text"},
             {"id": FORUM, "name": "server-guides", "type": "forum"},
         ],
+        emojis=[{"id": "990000000000000011", "name": "welcome_wave", "available": True, "animated": True}],
     )
     return store.VerificationConfig(
-        enabled=True, staff_roles=[STAFF], ticket_categories=[CATEGORY],
+        enabled=True, staff_roles=[STAFF], ticket_categories=[CATEGORY], guide_color="#9a56d1",
         add_roles=[VERIFIED], remove_roles=[PENDING], welcome_channel=ARRIVALS, welcome_role=WELCOME_ROLE,
         guide=[{"channel": RULES, "description": "Read the rules"}, {"channel": FORUM, "description": "Browse the guides"}],
     )
@@ -67,6 +68,7 @@ def test_garden_save_validation_csrf_and_stale_revision(verification, monkeypatc
         assert client.post("/login", data={"username": "owner", "password": "verification-password", "csrf": csrf}).status_code == 200
         page = client.get(url)
         assert "member_verification.js?v=" in page.text
+        assert "welcome_wave" in page.text
         assert page.headers["cache-control"] == "private, no-store"
         form = verification.model_dump(exclude={"guide", "enabled"})
         form.update(
@@ -80,11 +82,15 @@ def test_garden_save_validation_csrf_and_stale_revision(verification, monkeypatc
         response = client.post(url, data={**form, "welcome_channel": TICKET})
         assert response.status_code == 422
         assert "outside the verification ticket categories" in response.text
+        response = client.post(url, data={**form, "guide_color": "invalid"})
+        assert response.status_code == 422
+        assert "six-digit hex color" in response.text
         response = client.post(url, data=form)
         assert response.status_code == 200
         assert "Verification settings saved" in response.text
         revision, saved = store.load_settings(GUILD)
         assert revision == 1 and saved.enabled
+        assert saved.guide_color == "#9a56d1"
         assert [row.channel for row in saved.guide] == [FORUM, RULES]
         assert client.post(url, data=form).status_code == 409
         assert client.post(url, data={**form, "revision": "1", "enabled": "off"}).status_code == 200
@@ -197,6 +203,7 @@ def test_verify_uses_ordered_steps_and_allows_only_intended_notifications(server
     assert kwargs["embed"].description.splitlines() == [
         f"• <#{RULES}> — Read the rules", f"• <#{FORUM}> — Browse the guides",
     ]
+    assert kwargs["embed"].colour.value == 0x9A56D1
     assert "already verified" in run_verify(server)
     assert server.events.count("welcome") == 1
 

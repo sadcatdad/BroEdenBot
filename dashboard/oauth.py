@@ -13,10 +13,33 @@ DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_USER_URL = "https://discord.com/api/users/@me"
 DISCORD_CURRENT_MEMBER_URL = "https://discord.com/api/users/@me/guilds/{guild_id}/member"
+DISCORD_GUILD_MEMBER_URL = "https://discord.com/api/v10/guilds/{guild_id}/members/{user_id}"
 
 
 class DiscordOAuthError(RuntimeError):
     pass
+
+
+async def fetch_session_member(guild_id: str, user_id: str) -> dict[str, Any]:
+    """Refresh membership with the bot credential, independent of the OAuth grant."""
+    token = os.getenv("DISCORD_TOKEN", "").strip()
+    if not token or not guild_id.isascii() or not guild_id.isdecimal() or not user_id.isascii() or not user_id.isdecimal():
+        raise DiscordOAuthError("Discord membership refresh is unavailable.")
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(DISCORD_GUILD_MEMBER_URL.format(guild_id=guild_id, user_id=user_id),
+                                        headers={"Authorization": f"Bot {token}"})
+            if response.status_code == 404 and response.json().get("code") == 10007:
+                raise PermissionError("Your Discord account is no longer a member of the server.")
+            response.raise_for_status()
+            member = response.json()
+            if str(member["user"]["id"]) != user_id or not isinstance(member["roles"], list):
+                raise ValueError("Invalid Discord member response")
+    except (httpx.HTTPError, AttributeError, KeyError, ValueError, TypeError) as error:
+        raise DiscordOAuthError("Discord membership refresh is unavailable.") from error
+    if member.get("pending") or member["user"].get("bot"):
+        raise PermissionError("Current Discord membership is required.")
+    return member
 
 
 def discord_oauth_configured() -> bool:

@@ -218,7 +218,10 @@ class MemberVerification(commands.Cog):
         if not welcome.permissions_for(target).view_channel:
             raise VerificationError("Roles were updated, but the member cannot see the welcome channel. Fix channel access and rerun /verify.")
 
-        embed = discord.Embed(title=config.guide_heading, description=store.guide_description(config.guide), color=0x55C7E6)
+        embed = discord.Embed(
+            title=config.guide_heading, description=store.guide_description(config.guide),
+            color=int(config.guide_color[1:], 16),
+        )
         try:
             message = await welcome.send(
                 store.render_message(config.welcome_message, values),

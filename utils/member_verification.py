@@ -6,13 +6,14 @@ import re
 import sqlite3
 from typing import Annotated, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from utils.settings import get_setting, settings_database_path
 from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
 
 Snowflake = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{16,19}$")]
 MAX_GUIDE_ROWS = 20
+DEFAULT_GUIDE_COLOR = "#55c7e6"
 TICKET_TYPES = {"text", "news"}
 GUIDE_TYPES = {"text", "news", "forum", "media", "voice", "stage_voice"}
 TICKET_TOKENS = {"user", "staff", "role", "roles"}
@@ -65,7 +66,15 @@ class VerificationConfig(BaseModel):
         min_length=1, max_length=2000,
     )
     guide_heading: str = Field(default="Getting Started", min_length=1, max_length=256)
+    guide_color: str = DEFAULT_GUIDE_COLOR
     guide: list[GuideRow] = Field(default_factory=list, max_length=MAX_GUIDE_ROWS)
+
+    @field_validator("guide_color")
+    @classmethod
+    def validate_guide_color(cls, value: str) -> str:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise ValueError("Enter a six-digit hex color, such as #55c7e6.")
+        return value.lower()
 
     @model_validator(mode="after")
     def validate_workflow(self):

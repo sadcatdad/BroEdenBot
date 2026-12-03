@@ -159,9 +159,11 @@ explicit `ENABLED_MODULES` list and restart the self-hosted bot to register
    @here, and All Roles** in **#arrivals**. The welcome allows notifications for
    only the selected member and welcome role, subject to recipients’ Discord
    notification settings. Keep `{user}` and `{welcome_role}` in the welcome text.
-4. Set the **Getting Started** heading, add the channels and their descriptions
-   in the order they should appear, and check the preview. The preview stays in
-   The Garden. Enable and save when ready. The ticket template also accepts
+4. Set the **Getting Started** heading and embed color. Search for channels by
+   name or category and arrange their descriptions in the order they should
+   appear. Use **Emoji** in either message, the guide heading, or a guide
+   description to insert Unicode or synced server emoji. Check the preview in
+   The Garden, then enable and save when ready. The ticket template also accepts
    `{user}` and `{staff}`. Both templates support `{role}` for the first grant
    and `{roles}` for all grants.
 
@@ -2008,6 +2010,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `DASHBOARD_USERNAME` | Local dashboard login username. |
 | `DASHBOARD_PASSWORD` | Local dashboard login password. Use a unique password. |
 | `DASHBOARD_SECRET_KEY` | Long random key used to sign dashboard sessions. |
+| `DASHBOARD_SESSION_DAYS` | Lifetime of the rolling Garden session cookie. Defaults to `7`; clamped to 1–30 days. |
 | `DASHBOARD_COOKIE_SECURE` | Set to `true` when the dashboard is served over HTTPS (e.g. behind a TLS reverse proxy) so the session cookie is only sent over secure connections. Leave `false` for plain-HTTP LAN access. |
 | `DASHBOARD_PUBLIC_URL` | Canonical public origin for The Garden, for example `https://garden.broeden.com`. Enables canonical links and legacy-host redirects. |
 | `DASHBOARD_LEGACY_HOSTS` | Comma- or space-separated old public hosts that permanently redirect to `DASHBOARD_PUBLIC_URL`. Defaults to `dashboard.broeden.com`. |
@@ -2018,7 +2021,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `DASHBOARD_DISCORD_ALLOWED_USER_IDS` | Comma- or space-separated Discord user IDs approved for dashboard login. |
 | `DASHBOARD_DISCORD_ALLOWED_ROLE_IDS` | Compatibility list of current Discord guild roles allowed to log in. Prefer database-backed mappings in Dashboard Access. |
 | `DASHBOARD_DISCORD_DEFAULT_ROLE` | Role assigned to new approved Discord users: `admin` or `viewer`. |
-| `DASHBOARD_DISCORD_REVERIFY_MINUTES` | Maximum age of verified Discord membership before fresh OAuth is required. Defaults to `60`; clamped to 5–1440 minutes. |
+| `DASHBOARD_DISCORD_REVERIFY_MINUTES` | Age at which Garden rechecks Discord membership and roles using the dashboard process's `DISCORD_TOKEN`. Defaults to `60`; clamped to 5–1440 minutes. |
 | `DATABASE_PATH` | Optional shared SQLite path for the dashboard. Defaults to the existing `data.db`, then common local database names. |
 | `BANK_DATABASE_PATH` | Optional shared bank SQLite path for the bot and dashboard. Defaults to `brobank.db`. Use an absolute path on persistent-volume deployments. |
 
@@ -2185,6 +2188,7 @@ DISCORD_OAUTH_REDIRECT_URI=https://garden.broeden.com/auth/discord/callback
 DASHBOARD_DISCORD_ALLOWED_USER_IDS=
 DASHBOARD_DISCORD_ALLOWED_ROLE_IDS=
 DASHBOARD_DISCORD_DEFAULT_ROLE=admin
+DASHBOARD_SESSION_DAYS=7
 DASHBOARD_DISCORD_REVERIFY_MINUTES=60
 ```
 
@@ -2286,11 +2290,13 @@ seeded as a password-authenticated `owner`; only a salted PBKDF2 password hash
 is stored. Discord users are admitted only after the OAuth member endpoint
 verifies current membership and either a direct allowlist, compatibility
 allowed role, existing legacy link, or database-backed Discord role mapping
-  grants access. Discord-derived assignments are replaced at login and are
-  authoritative for mapped members; the compatibility Viewer fallback is not
-  combined into a mapped member's permissions. Losing the qualifying role denies
-  the next login. Verified Discord sessions expire after
-`DASHBOARD_DISCORD_REVERIFY_MINUTES`, forcing a fresh membership/role check.
+grants access. Discord-derived assignments are replaced at login and during
+periodic membership checks. They govern permissions for mapped members.
+Garden renews the seven-day session cookie as you use it. When the Discord
+membership check is due, Garden looks up current roles using the same bot's
+`DISCORD_TOKEN` in the dashboard process. A temporary Discord error asks you
+to retry and keeps your session. Confirmed loss of membership or qualifying
+access ends the session. Disabled accounts remain blocked immediately, and
 OAuth never auto-creates an Owner.
 
 Capability-based permissions are reloaded from SQLite on every request and are

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block page_assets %}
+<script src="{{ static_asset_url(request, 'discord_emoji.js') }}" defer></script>
 <script src="{{ static_asset_url(request, 'embed_editor.js') }}" defer></script>
 {% endblock %}
 {% block content %}

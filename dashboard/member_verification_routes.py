@@ -36,12 +36,17 @@ def discord_choices(guild):
             """SELECT id, name FROM dashboard_discord_categories
                WHERE guild_id=? ORDER BY position, lower(name)""", (guild,),
         )]
+        emojis = [dict(row) for row in db.execute(
+            """SELECT id, name, animated FROM dashboard_discord_emojis
+               WHERE guild_id=? AND available=1 ORDER BY lower(name)""", (guild,),
+        )]
     return {
         "roles": roles,
         "editable_roles": [role for role in roles if not role["managed"]],
         "text_channels": [channel for channel in channels if channel["type"] in verification.TICKET_TYPES],
         "guide_channels": [channel for channel in channels if channel["type"] in verification.GUIDE_TYPES],
         "categories": categories,
+        "emojis": emojis,
     }
 
 
@@ -93,6 +98,7 @@ def form_config(form):
         "welcome_role": form.get("welcome_role") or None,
         "welcome_message": form.get("welcome_message", ""),
         "guide_heading": form.get("guide_heading", ""),
+        "guide_color": form.get("guide_color", verification.DEFAULT_GUIDE_COLOR),
         "guide": [
             {"channel": channel, "description": description}
             for channel, description in zip(channels, descriptions)
@@ -114,6 +120,7 @@ def install_member_verification_routes(app, templates, context):
                 module_loaded=modules is None or "member_verification" in modules,
                 config=config, revision=revision, choices=choices, history=history, errors=errors,
                 max_guide_rows=verification.MAX_GUIDE_ROWS,
+                default_guide_color=verification.DEFAULT_GUIDE_COLOR,
                 saved=request.session.pop("member_verification_saved", False),
             ),
         )
