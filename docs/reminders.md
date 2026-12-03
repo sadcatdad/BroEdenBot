@@ -277,5 +277,5 @@ Do not merge or deploy this feature branch automatically.
   has no reminder-specific safe upload/retention path, so the compact branded
   embed is used without storing arbitrary remote media.
 - The system uses one SQLite writer shared by the bot and queued dashboard
-  actions. It is designed for the current single-bot Raspberry Pi deployment,
+  actions. It is designed for the current single-bot deployment,
   not multiple simultaneously active bot processes.

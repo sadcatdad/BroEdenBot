@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.message_context import (
+from utils.message_context import (  # noqa: E402 - direct script execution needs the project root above
     MESSAGE_CONTEXT_FTS_SQL,
     MESSAGE_CONTEXT_FTS_TRIGGER_SQL,
     MESSAGE_CONTEXT_INDEX_SQL,
@@ -176,7 +176,7 @@ def stream_rows(path: Path) -> Iterator[tuple[int, dict[str, str], dict[str, str
         reader = csv.DictReader(handle)
         headers = reader.fieldnames or []
         mapping = {
-            field: _find_header(headers, field)
+            field: _find_header(list(headers), field) or ""
             for field in COLUMN_ALIASES
         }
         required = ("author_id", "author", "date", "content")

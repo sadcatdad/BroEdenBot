@@ -22,7 +22,9 @@ class DashboardAssetTests(unittest.TestCase):
 
     def test_changing_asset_changes_url_while_identical_bytes_keep_it_stable(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);path=root/'scouts.css';path.write_text('old layout')
+            root=Path(directory)
+            path=root/'scouts.css'
+            path.write_text('old layout')
             with patch('dashboard.assets.STATIC_DIR',root):
                 first=static_asset_url(self.request(),'scouts.css')
                 self.assertEqual(first,static_asset_url(self.request(),'scouts.css'))
@@ -31,7 +33,8 @@ class DashboardAssetTests(unittest.TestCase):
                 self.assertNotEqual(first,second)
 
     def test_template_assets_cannot_escape_static_directory(self):
-        with self.assertRaises(ValueError):static_asset_url(self.request(),'../app.py')
+        with self.assertRaises(ValueError):
+            static_asset_url(self.request(),'../app.py')
 
     def test_all_template_static_assets_use_content_versioning(self):
         import re

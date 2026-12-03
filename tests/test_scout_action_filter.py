@@ -165,7 +165,7 @@ class ScoutActionFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.records()), 2)
 
     async def test_confirmed_scout_delivery_still_posts_and_automatic_toggle_pauses_it(self):
-        record = self.s.system('1', 'audit:100', audit_data())
+        self.s.system('1', 'audit:100', audit_data())
         destination = SimpleNamespace(send=AsyncMock(return_value=SimpleNamespace(id=500)))
         self.guild.get_channel.return_value = destination
         job = self.jobs()[0]

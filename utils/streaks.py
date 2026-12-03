@@ -110,8 +110,8 @@ def compute_streaks(days: Iterable[date], today: date) -> tuple[int, int]:
         return 0, 0
     longest = 1
     run = 1
-    for previous, current in zip(ordered, ordered[1:]):
-        if current == previous + timedelta(days=1):
+    for previous, following in zip(ordered, ordered[1:]):
+        if following == previous + timedelta(days=1):
             run += 1
         else:
             run = 1

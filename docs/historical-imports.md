@@ -107,20 +107,8 @@ reads `message_context.db`.
 ## Import workflow
 
 1. Export channels with DiscordChatExporter CLI as JSON or CSV.
-2. Transfer new exports from the Mac to the Raspberry Pi:
-
-   ```bash
-   rsync -avh --progress ~/Documents/BroEdenBot/imports/discord_history/ pi-user@raspberrypi.local:/home/pi-user/BroEdenBot/imports/discord_history/
-   ```
-
-3. Connect to the Pi and activate the project environment:
-
-   ```bash
-   ssh pi-user@raspberrypi.local
-   cd ~/BroEdenBot
-   source .venv/bin/activate
-   ```
-
+2. Stage the exports privately on the import host.
+3. Open the project environment and confirm the target database path.
 4. Preview the import:
 
    ```bash
@@ -224,47 +212,7 @@ An explicit `--file` path can still process a file inside one of those folders.
   smaller date chunks.
 - A malformed file can have committed 5,000-message batches before its final
   parse failure. Re-running remains safe because those message IDs are deduped.
-- If the Pi is killed while reading a huge JSON file, install current
+- If the importer is killed while reading a huge JSON file, install current
   requirements and confirm the importer is using streaming `ijson` parsing.
 - Keep failed files visible in the active folder until they are repaired or
   replaced.
-
-## Alias shortcuts
-
-These examples use the current project paths and guild ID.
-
-On the Mac:
-
-```bash
-alias bedsync='rsync -avh --progress ~/Documents/BroEdenBot/imports/message_context/ pi-user@raspberrypi.local:/home/pi-user/BroEdenBot/imports/message_context/'
-alias bedssh='ssh pi-user@raspberrypi.local'
-```
-
-On the Pi:
-
-```bash
-alias bedimportdry='cd ~/BroEdenBot && source .venv/bin/activate && python scripts/import_full_csv_exports.py --folder imports/message_context --guild-id 1278253523619807233 --dry-run --archive-completed --archive-duplicates'
-alias bedimport='cd ~/BroEdenBot && source .venv/bin/activate && python scripts/import_full_csv_exports.py --folder imports/message_context --guild-id 1278253523619807233 --archive-completed --archive-duplicates'
-alias beddeploy='cd ~/BroEdenBot && ./deploy.sh'
-alias bedrestart='sudo systemctl restart broedenbot'
-alias bedlogs='journalctl -u broedenbot -f'
-```
-
-Confirm the systemd service name before using `bedrestart` or `bedlogs`; replace
-`broedenbot` if the Pi uses a different unit name. Reload aliases with:
-
-```bash
-source ~/.bashrc
-```
-
-The normal shortcut workflow is:
-
-```bash
-bedimportdry
-bedimport
-```
-
-Existing JSON imports remain available through
-`scripts/import_discord_history.py`. Import preferred JSON activity first; the
-combined CSV workflow will then skip those channel IDs for activity while
-still importing their context.

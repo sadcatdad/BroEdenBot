@@ -173,7 +173,7 @@
       <summary>Recent settings changes</summary>
       <ol>
         {% for entry in history %}
-        <li><strong>Revision {{ entry.revision }} · {{ 'Enabled' if entry.enabled else 'Disabled' }}</strong><small>{{ entry.changed_by }} · {{ entry.changed_at }} UTC</small></li>
+        <li><strong>Revision {{ entry.revision }} · {{ 'Enabled' if entry.enabled else 'Disabled' }}</strong><small>{{ entry.changed_by }} · {{ entry.changed_at|friendly_datetime("—") }} UTC</small></li>
         {% endfor %}
       </ol>
     </details>

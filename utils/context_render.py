@@ -289,8 +289,8 @@ def truncate_embed(embed: discord.Embed, *, max_total: int = EMBED_TOTAL_LIMIT) 
         trimmed = False
         for name in _TRIM_PRIORITY:
             for index, field in enumerate(embed.fields):
-                if field.name == name and len(field.value) > 60:
-                    new_value = truncate(field.value, max(60, len(field.value) - 200), field.value)
+                if field.name == name and len(field.value or "") > 60:
+                    new_value = truncate(field.value, max(60, len(field.value or "") - 200), field.value or "")
                     embed.set_field_at(index, name=field.name, value=new_value, inline=field.inline)
                     trimmed = True
                     break
@@ -300,12 +300,12 @@ def truncate_embed(embed: discord.Embed, *, max_total: int = EMBED_TOTAL_LIMIT) 
             # New public scorecard fields share a message-wide budget. Fall
             # back to trimming the longest field, not just legacy field names.
             candidates = [(index, field) for index, field in enumerate(embed.fields)
-                          if len(field.value) > 60]
+                          if len(field.value or "") > 60]
             if not candidates:
                 break
-            index, field = max(candidates, key=lambda item: len(item[1].value))
+            index, field = max(candidates, key=lambda item: len(item[1].value or ""))
             embed.set_field_at(index, name=field.name,
-                               value=truncate(field.value, max(60, len(field.value) - 200), "Details truncated."),
+                               value=truncate(field.value, max(60, len(field.value or "") - 200), "Details truncated."),
                                inline=field.inline)
     overage = _embed_total_length(embed) - max_total
     if overage > 0 and embed.description:

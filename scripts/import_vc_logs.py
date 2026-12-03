@@ -24,8 +24,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.exclusions import env_csv_ids, load_excluded_user_cache
-from utils.vc_history import ensure_vc_history_schema
+from utils.exclusions import env_csv_ids, load_excluded_user_cache  # noqa: E402 - direct script execution needs the project root above
+from utils.vc_history import ensure_vc_history_schema  # noqa: E402 - direct script execution needs the project root above
 
 
 UTC = dt.timezone.utc
@@ -919,7 +919,7 @@ def session_exists(
     connection: Optional[sqlite3.Connection],
     key: str,
 ) -> bool:
-    if not table_exists(connection, "vc_imported_sessions"):
+    if connection is None or not table_exists(connection, "vc_imported_sessions"):
         return False
     return bool(
         connection.execute(
@@ -1080,7 +1080,7 @@ def input_files(args: argparse.Namespace) -> list[Path]:
         if args.archive_folder
         else (args.folder / "archive").resolve()
     )
-    files = []
+    files: list[Path] = []
     for root, directory_names, filenames in os.walk(args.folder):
         root_path = Path(root)
         if (

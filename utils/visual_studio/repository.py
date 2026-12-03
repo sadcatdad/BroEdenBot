@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 from .registry import REGISTRY, TemplateDefinition
 
@@ -1097,7 +1097,7 @@ def save_theme(
                 """,
                 (clean_name, description[:300], _json(clean_settings), actor, actor, now, now),
             )
-            theme_id = int(cursor.lastrowid)
+            theme_id = inserted_row_id(cursor.lastrowid)
             action = "theme_created"
         else:
             existing = connection.execute("SELECT is_builtin FROM visual_themes WHERE id = ?", (theme_id,)).fetchone()
@@ -1152,7 +1152,7 @@ def duplicate_theme(theme_id: int, actor: str) -> int:
                 now,
             ),
         )
-        duplicate_id = int(cursor.lastrowid)
+        duplicate_id = inserted_row_id(cursor.lastrowid)
         settings = _load_json(source["settings_json"])
         _validate_asset_records(connection, settings)
         _sync_usage(connection, theme_id=duplicate_id, settings=settings)
@@ -1259,7 +1259,7 @@ def get_global_settings() -> Dict[str, Any]:
     initialize_visual_studio_schema()
     with _connect() as connection:
         row = connection.execute("SELECT * FROM visual_global_settings WHERE id=1").fetchone()
-    result = dict(row) if row else {"id": 1, "settings_json": "{}"}
+    result: Dict[str, Any] = dict(row) if row else {"id": 1, "settings_json": "{}"}
     result["settings"] = _load_json(result.get("settings_json"))
     result["draft_settings"] = (
         _load_json(result.get("draft_settings_json"))
@@ -1345,9 +1345,9 @@ def save_variant(
         raise ValueError("Variant width and height must be set together.")
     if width is not None and definition.key == "queue_next":
         raise ValueError("Queue banner variants must use the registered 1024 x 258 canvas.")
-    if width is not None and (width < definition.width // 2 or width > definition.width * 3 or height < definition.height // 2 or height > definition.height * 3):
+    if width is not None and height is not None and (width < definition.width // 2 or width > definition.width * 3 or height < definition.height // 2 or height > definition.height * 3):
         raise ValueError("Variant canvas dimensions are outside the supported range.")
-    if width is not None:
+    if width is not None and height is not None:
         ratio_delta = abs((width / height) - (definition.width / definition.height)) / (definition.width / definition.height)
         if ratio_delta > 0.015:
             raise ValueError("Variant canvas dimensions must keep the registered aspect ratio.")
@@ -1370,7 +1370,7 @@ def save_variant(
                 """,
                 (template["id"], clean_name, description[:300], width, height, theme_id, _json(clean), actor, actor, now, now),
             )
-            variant_id = int(cursor.lastrowid)
+            variant_id = inserted_row_id(cursor.lastrowid)
         else:
             connection.execute(
                 "UPDATE visual_template_variants SET name=?,description=?,width=?,height=?,theme_id=?,settings_json=?,updated_by=?,updated_at=? WHERE id=? AND template_id=?",
@@ -1437,7 +1437,7 @@ def save_schedule(
             """,
             (template_id, theme_id, variant_id, start.isoformat(), end.isoformat(), timezone_name[:64], max(-100, min(int(priority), 100)), actor, now, now),
         )
-        schedule_id = int(cursor.lastrowid)
+        schedule_id = inserted_row_id(cursor.lastrowid)
         _audit(connection, "schedule_created", "schedule", schedule_id, "Visual schedule created.", actor)
         connection.commit()
     invalidate_visual_cache(template_key)
@@ -1567,7 +1567,7 @@ def import_configuration_as_drafts(document: Mapping[str, Any], actor: str) -> L
         theme_id = save_theme(
             name=name,
             description=str(theme.get("description", "Imported theme")),
-            settings=theme.get("settings") if isinstance(theme.get("settings"), Mapping) else {},
+            settings=theme["settings"] if isinstance(theme.get("settings"), Mapping) else {},
             actor=actor,
         )
         theme_ids[name.casefold()] = theme_id

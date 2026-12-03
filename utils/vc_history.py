@@ -6,6 +6,7 @@ import sqlite3
 from typing import Iterable
 
 import aiosqlite
+from utils.sqlite import BufferedSQLiteConnection
 
 
 VC_IMPORTED_SESSIONS_TABLE_SQL = """
@@ -79,7 +80,7 @@ def _sync_columns(connection: sqlite3.Connection) -> set[str]:
     }
 
 
-async def _async_columns(connection: aiosqlite.Connection) -> set[str]:
+async def _async_columns(connection: aiosqlite.Connection | BufferedSQLiteConnection) -> set[str]:
     cursor = await connection.execute("PRAGMA table_info(vc_imported_sessions)")
     try:
         return {str(row[1]) for row in await cursor.fetchall()}
@@ -109,7 +110,7 @@ def ensure_vc_history_schema(connection: sqlite3.Connection) -> None:
 
 
 async def ensure_vc_history_schema_async(
-    connection: aiosqlite.Connection,
+    connection: aiosqlite.Connection | BufferedSQLiteConnection,
 ) -> None:
     """Create or safely extend the bot's async historical-session schema."""
     await connection.execute(VC_IMPORTED_SESSIONS_TABLE_SQL)

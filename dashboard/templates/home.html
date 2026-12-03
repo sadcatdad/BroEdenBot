@@ -5,7 +5,7 @@
     <p class="eyebrow">Admin Dashboard</p>
     <h1>Overview</h1>
   </div>
-  <p class="muted">{{ current_time.strftime("%B %d, %Y · %I:%M:%S %p %Z") }}</p>
+  <p class="muted">{{ current_time|friendly_datetime }}</p>
 </div>
 
 <section class="card-grid overview-metrics">
@@ -60,8 +60,8 @@
       {% endif %}
     </div>
   </div>
-  {% if vcxp_message %}<div class="alert success">{{ vcxp_message }}</div>{% endif %}
-  {% if vcxp_error %}<div class="alert error">{{ vcxp_error }}</div>{% endif %}
+  {% if vcxp_message %}<div class="alert success" role="status">{{ vcxp_message }}</div>{% endif %}
+  {% if vcxp_error %}<div class="alert error" role="alert">{{ vcxp_error }}</div>{% endif %}
   <div class="status-list">
     <div><span>Status</span><strong class="{{ vcxp.status_class }}">{{ vcxp.status }}</strong></div>
     <div><span>Automatic pulses</span><strong>{{ "Enabled" if vcxp.enabled else "Disabled" }}</strong></div>
@@ -78,7 +78,7 @@
       </strong>
     </div>
     <div><span>Pulse rule</span><strong>{{ vcxp.minutes_per_pulse }} eligible minutes</strong></div>
-    <div><span>Reward start</span><strong>{{ vcxp.reward_start_at or "Set on next bot startup" }}</strong></div>
+    <div><span>Reward start</span><strong>{{ vcxp.reward_start_at|friendly_datetime("Set on next bot startup") }}</strong></div>
     <div><span>XP excluded roles</span><strong>{{ vcxp.xp_excluded_role_count }} configured</strong></div>
     <div><span>Legacy backlog</span><strong>{{ vcxp.unpaid_pulses }} pulses · {{ vcxp.unpaid_users }} users</strong></div>
     <div><span>Recent role adds</span><strong>{{ vcxp.paid_24h }} added in 24h</strong></div>

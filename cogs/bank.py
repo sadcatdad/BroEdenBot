@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import datetime
 import math
 import os
@@ -54,12 +56,18 @@ async def has_bank_access(interaction: discord.Interaction):
 class Bank(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.db = None
+        self._db: aiosqlite.Connection | None = None
+
+    @property
+    def db(self) -> aiosqlite.Connection:
+        if self._db is None:
+            raise RuntimeError("The bank database is unavailable.")
+        return self._db
 
     async def cog_load(self):
         database_path = bank_database_path()
         database_path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = await aiosqlite.connect(database_path)
+        self._db = await aiosqlite.connect(database_path)
         await configure_connection(self.db)
         await self.db.execute(
             """
@@ -89,9 +97,9 @@ class Bank(commands.Cog):
         await self.db.commit()
 
     async def cog_unload(self):
-        if self.db:
-            await self.db.close()
-            self.db = None
+        if self._db is not None:
+            await self._db.close()
+            self._db = None
 
     bank = app_commands.Group(name="bank", description="Bro Eden Bank commands")
 
@@ -318,8 +326,8 @@ class Bank(commands.Cog):
         amount: float,
         note: str,
         created_by: int,
-        discord_user_id: int = None,
-        display_name: str = None,
+        discord_user_id: int | None = None,
+        display_name: str | None = None,
         is_public: bool = True,
     ):
         created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()

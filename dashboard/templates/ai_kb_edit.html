@@ -6,7 +6,7 @@
     <h1>{{ "Edit " ~ source.source_name if source else "Add Source" }}</h1>
   </div>
 </div>
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 <section class="card">
   <form method="post" action="{{ url_for('ai_kb_save') }}" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">

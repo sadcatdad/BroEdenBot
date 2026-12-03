@@ -13,7 +13,7 @@
 
 {% if analytics.available %}
 <section class="card-grid">
-  <article class="card"><p class="label">All-time messages</p><p class="metric">{{ "{:,}".format(analytics.total_messages) }}</p><p class="muted">{{ analytics.first_date or "—" }} to {{ analytics.last_date or "—" }}</p></article>
+  <article class="card"><p class="label">All-time messages</p><p class="metric">{{ "{:,}".format(analytics.total_messages) }}</p><p class="muted">{{ analytics.first_date|friendly_datetime("—") }} to {{ analytics.last_date|friendly_datetime("—") }}</p></article>
   <article class="card"><p class="label">Stored active users</p><p class="metric">{{ "{:,}".format(analytics.unique_users) }}</p><p class="muted">Distinct IDs in aggregated activity.</p></article>
   <article class="card"><p class="label">Stored channels</p><p class="metric">{{ "{:,}".format(analytics.channels) }}</p><p class="muted">Distinct text-channel IDs.</p></article>
   <article class="card"><p class="label">{{ analytics.range_label }}</p><p class="metric">{{ "{:,}".format(analytics.selected_messages) }}</p><p class="muted">Messages in selected range.</p></article>
@@ -73,9 +73,9 @@
 <section class="card">
   <h2>Data freshness</h2>
   <div class="detail-grid">
-    <div><span>Latest stored activity</span><strong>{{ analytics.freshness.latest_activity or "Unavailable" }}</strong></div>
-    <div><span>Latest activity import</span><strong>{{ analytics.freshness.latest_import or "No import timestamp" }}</strong></div>
-    <div><span>Live tracking started</span><strong>{{ analytics.freshness.tracking_started or "Unavailable" }}</strong></div>
+    <div><span>Latest stored activity</span><strong>{{ analytics.freshness.latest_activity|friendly_datetime("Unavailable") }}</strong></div>
+    <div><span>Latest activity import</span><strong>{{ analytics.freshness.latest_import|friendly_datetime("No import timestamp") }}</strong></div>
+    <div><span>Live tracking started</span><strong>{{ analytics.freshness.tracking_started|friendly_datetime("Unavailable") }}</strong></div>
     <div><span>Data source</span><strong>Aggregated activity counts only</strong></div>
   </div>
 </section>

@@ -16,7 +16,7 @@ from utils.settings import (
 )
 from utils.ai_config import get_ai_config
 from utils.ai_kb import get_kb_status
-from utils.sqlite import configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BANK_DATABASE_CANDIDATES = (Path("brobank.db"),)
@@ -81,12 +81,13 @@ def readonly_connection(path: Path) -> sqlite3.Connection:
         f"{path.as_uri()}?mode=ro",
         uri=True,
         timeout=5,
+        factory=AutoClosingSQLiteConnection,
     )
     return configure_sync_connection(connection, readonly=True)
 
 
 def writable_connection(path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(path, timeout=30)
+    connection = sqlite3.connect(path, timeout=30, factory=AutoClosingSQLiteConnection)
     return configure_sync_connection(connection)
 
 

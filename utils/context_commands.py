@@ -61,7 +61,7 @@ def public_command_response(message: object, trusted_rank_bots: set[int]):
         return None
     name = command_name({"name": getattr(legacy, "name", "")}) if legacy else "unknown"
     confidence = "exact" if name != "unknown" else "unknown"
-    if name == "unknown" and message.author.id in trusted_rank_bots:
+    if name == "unknown" and getattr(getattr(message, "author", None), "id", None) in trusted_rank_bots:
         # A trusted bot's textual rank/level card can be identified, but does
         # not reveal slash arguments or whose level was requested.
         texts = [str(getattr(message, "content", "") or "")]

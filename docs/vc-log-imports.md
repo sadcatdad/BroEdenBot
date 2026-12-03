@@ -46,15 +46,7 @@ mkdir -p ~/Documents/BroEdenBot/imports/vc_logs
 Do not commit VC log exports. `imports/vc_logs/` and `exports/vc_logs/` are
 ignored by Git.
 
-## Sync the export to the Raspberry Pi
-
-From the Mac:
-
-```bash
-rsync -avh --progress \
-  ~/Documents/BroEdenBot/imports/vc_logs/ \
-  sadcatdad@raspberrypi.local:/home/sadcatdad/BroEdenBot/imports/vc_logs/
-```
+Stage the export in the import environment under `imports/vc_logs/` and check the target database path.
 
 ## Dry run
 

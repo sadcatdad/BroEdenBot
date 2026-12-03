@@ -12,6 +12,7 @@ from discord.ext import commands
 from google import genai
 from google.genai import errors, types
 
+from utils.bot import interaction_guild_id
 from utils.knowledge import build_staff_knowledge_context
 from utils.settings import get_csv_ids_setting
 from utils.sqlite import configure_connection
@@ -273,7 +274,7 @@ class StaffAI(commands.Cog):
             return []
         cursor = await self.db.execute(sql, parameters)
         try:
-            return await cursor.fetchall()
+            return list(await cursor.fetchall())
         finally:
             await cursor.close()
 
@@ -438,7 +439,7 @@ numbers.
         response = await self.client.aio.models.generate_content(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(**config),
+            config=types.GenerateContentConfig.model_validate(config),
         )
         text = response.text
         if not text or not text.strip():
@@ -509,7 +510,7 @@ numbers.
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if self.db is None or not self._is_tracked_message(message):
+        if self.db is None or message.guild is None or not self._is_tracked_message(message):
             return
         content, attachment_names = self._message_payload(message)
         if not content:
@@ -559,7 +560,7 @@ numbers.
         before: discord.Message,
         after: discord.Message,
     ) -> None:
-        if self.db is None or not self._is_tracked_message(after):
+        if self.db is None or after.guild is None or not self._is_tracked_message(after):
             return
         content, attachment_names = self._message_payload(after)
         if not content:
@@ -750,7 +751,7 @@ numbers.
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._search(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             question,
             limit=MAX_CONTEXT_ROWS,
         )
@@ -811,7 +812,7 @@ numbers.
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._search(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             query,
             limit=MAX_SEARCH_RESULTS,
             channel_name=channel_name,
@@ -896,7 +897,7 @@ numbers.
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._range_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             channel_name=channel_name,
             after=after_value,
             before=before_value,

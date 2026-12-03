@@ -28,7 +28,10 @@ FONT_PATH = PROJECT_ROOT / "assets" / "OpenSansEmoji.ttf"
 def _rgb(value: Any, fallback: Tuple[int, int, int]) -> Tuple[int, int, int]:
     text = str(value or "").strip().lstrip("#")
     try:
-        return tuple(bytes.fromhex(text)) if len(text) == 6 else fallback
+        if len(text) != 6:
+            return fallback
+        red, green, blue = bytes.fromhex(text)
+        return red, green, blue
     except ValueError:
         return fallback
 
@@ -187,10 +190,10 @@ def render_preview(
 
     output = io.BytesIO()
     image.save(output, "PNG", optimize=True, compress_level=9)
-    value = output.getvalue()
-    if len(value) > definition.max_output_bytes:
+    encoded = output.getvalue()
+    if len(encoded) > definition.max_output_bytes:
         raise ValueError("Preview exceeded the configured Discord file-size target.")
-    return value
+    return encoded
 
 
 def validate_preview(template_key: str, draft: bool = True) -> None:

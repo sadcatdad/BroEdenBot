@@ -13,7 +13,7 @@
   <tbody>{% for channel in channels %}<tr>
     <td>#{{ channel.channel_name or "unknown" }}</td><td><code>{{ channel.channel_id }}</code></td><td>{{ channel.category or "—" }}</td>
     <td>{{ "{:,}".format(channel.message_count) }}</td><td>{{ "{:,}".format(channel.unique_users) }}</td>
-    <td>{{ channel.first_seen }}</td><td>{{ channel.last_seen }}</td><td>{{ "%.2f%%"|format(channel.percent) }}</td>
+    <td>{{ channel.first_seen|friendly_datetime("—") }}</td><td>{{ channel.last_seen|friendly_datetime("—") }}</td><td>{{ "%.2f%%"|format(channel.percent) }}</td>
   </tr>{% endfor %}</tbody>
 </table></div></section>
 {% else %}<div class="empty-state">No channel activity was found for this range.</div>{% endif %}

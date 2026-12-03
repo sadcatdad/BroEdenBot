@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.bot import DatabaseBot
 from utils.settings import get_csv_ids_setting
 
 MAX_NOTE_LENGTH = 2_000
@@ -33,7 +34,7 @@ class StaffNotes(commands.Cog):
         description="Private staff-written notes for moderation context",
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
 
     async def cog_load(self) -> None:
@@ -463,5 +464,5 @@ class StaffNotes(commands.Cog):
         return embeds
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(StaffNotes(bot))

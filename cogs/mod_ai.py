@@ -1,3 +1,4 @@
+from typing import Awaitable, Callable, TypeVar
 import asyncio
 import json
 import logging
@@ -12,6 +13,7 @@ from discord.ext import commands
 from google import genai
 from google.genai import errors, types
 
+from utils.bot import DatabaseBot, interaction_guild_id
 from utils.knowledge import compact_knowledge_context, search_knowledge
 from utils.settings import get_csv_ids_setting
 
@@ -32,6 +34,7 @@ RULE_REMINDER_FOOTER = (
 )
 MAX_RULECARD_MENTIONS = 20
 
+T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
 SEVERITY_COLORS = {
@@ -394,7 +397,7 @@ def _response_finish_reason(response: Any) -> Optional[str]:
 
 def _exception_chain(exc: Exception):
     seen = set()
-    current = exc
+    current: Optional[BaseException] = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         yield current
@@ -822,7 +825,7 @@ class ModAI(commands.Cog):
         description="Private Gemini-assisted moderation guidance",
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
         self.model = os.getenv("MODAI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self.fallback_model = (
@@ -1297,7 +1300,7 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
             raise MissingGeminiAPIKeyError("GEMINI_API_KEY is missing.")
 
         try:
-            config_kwargs = {
+            config_kwargs: dict[str, Any] = {
                 "temperature": 0.2,
                 "max_output_tokens": max_output_tokens,
                 "response_mime_type": "application/json",
@@ -1311,7 +1314,7 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
             response = await self.client.aio.models.generate_content(
                 model=model,
                 contents=_json_only_instruction(prompt),
-                config=types.GenerateContentConfig(**config_kwargs),
+                config=types.GenerateContentConfig.model_validate(config_kwargs),
             )
         except errors.APIError as exc:
             if self._is_invalid_model_error(exc):
@@ -1358,7 +1361,7 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
         if self.client is None:
             raise MissingGeminiAPIKeyError("GEMINI_API_KEY is missing.")
 
-        config_kwargs = {
+        config_kwargs: dict[str, Any] = {
             "temperature": 0.2,
             "max_output_tokens": 1_500,
         }
@@ -1379,7 +1382,7 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
             response = await self.client.aio.models.generate_content(
                 model=model,
                 contents=fallback_prompt,
-                config=types.GenerateContentConfig(**config_kwargs),
+                config=types.GenerateContentConfig.model_validate(config_kwargs),
             )
         except errors.APIError as exc:
             if self._is_invalid_model_error(exc):
@@ -1457,9 +1460,9 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
 
     async def _run_with_model_fallback(
         self,
-        generator,
+        generator: Callable[[str], Awaitable[T]],
         response_name: str,
-    ) -> Dict[str, Any]:
+    ) -> T:
         try:
             return await generator(self.model)
         except Exception as exc:
@@ -1910,7 +1913,7 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             staff_notes, review_records = await self._fetch_pattern_records(
-                interaction.guild_id,
+                interaction_guild_id(interaction),
                 user.id,
             )
         except Exception as exc:
@@ -2101,5 +2104,5 @@ the final decision. Do not quote sensitive notes unless strictly necessary.
         )
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(ModAI(bot))

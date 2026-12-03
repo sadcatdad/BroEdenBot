@@ -10,7 +10,7 @@
     <a class="button secondary" href="{{ url_for('brofile_management') }}?{{ {'q': return_query, 'page': return_page}|urlencode }}#member-brofiles">Cancel</a>
   </header>
 
-  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
   <section class="card brofile-delete-confirmation">
     <div class="brofile-delete-identity">

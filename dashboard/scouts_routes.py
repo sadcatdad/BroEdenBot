@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
+from dashboard.formatting import friendly_datetime
 from dashboard.auth import csrf_is_valid, current_user
 from dashboard.rbac import record_audit
 from utils.scouts import Scouts, DEFAULTS, ACTIVITY_TYPES, ACTION_TYPES, CARD_LAYOUT_VERSION, WORKFLOW_STATUSES, STATUS_HELP, status_key, status_label, record_title
@@ -33,7 +34,7 @@ def service():
 
 
 def install_scout_routes(app, templates, context):
-    templates.env.filters['scout_time'] = lambda v: datetime.fromtimestamp(float(v), timezone.utc).strftime('%b %d, %Y %H:%M UTC') if v else '—'
+    templates.env.filters['scout_time'] = lambda value: friendly_datetime(value, '—')
     templates.env.filters.update(scout_status=status_label,scout_status_key=status_key,scout_title=record_title)
 
     async def setup(request, cap=None):
@@ -110,7 +111,7 @@ def install_scout_routes(app, templates, context):
         if section == 'checkins' and 'scouts.checkins.request' in actor.permissions:
             runtime = await asyncio.to_thread(s.rows, 'SELECT data FROM scout_runtime WHERE guild_id=? AND heartbeat>?', (actor.guild_id,time.time()-90))
             values['roster'] = json.loads(runtime[0]['data']).get('scouts',[]) if runtime else []
-        if section == 'settings':
+        if section == 'settings' and cfg is not None:
             from utils.ai_config import get_ai_config
             ai_config=await asyncio.to_thread(get_ai_config)
             values.update(context_default_model=ai_config.models.default,
@@ -170,7 +171,7 @@ def install_scout_routes(app, templates, context):
         s,actor=await setup(request,'settings.manage')
         f=await form(request)
         cfg=await asyncio.to_thread(s.settings,actor.guild_id)
-        definitions={}
+        definitions: dict[str, list] = {}
         for profile, fields in FORM_DEFAULTS.items():
             definitions[profile]=[]
             for base in fields:
@@ -340,9 +341,9 @@ def install_scout_routes(app, templates, context):
         questions = [q.strip() for q in str(f.get('questions','')).splitlines() if q.strip()] or cfg['questions']
         if len(questions)>3 or any(len(q)>200 for q in questions):
             raise HTTPException(400, 'Provide one to three questions, at most 200 characters each.')
-        deadline = str(f.get('deadline','')).strip()
+        deadline_text = str(f.get('deadline','')).strip()
         try:
-            deadline = datetime.fromisoformat(deadline).replace(tzinfo=timezone.utc).timestamp() if deadline else None
+            deadline = datetime.fromisoformat(deadline_text).replace(tzinfo=timezone.utc).timestamp() if deadline_text else None
             if deadline and deadline<=time.time():
                 raise ValueError()
         except ValueError:

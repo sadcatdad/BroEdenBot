@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from utils.bot import DatabaseBot, interaction_guild_id
 from utils.csv_export import SafeCSVDictWriter
 import io
 import logging
@@ -17,6 +18,7 @@ from discord.ext import commands
 
 from utils.settings import get_csv_ids_setting
 from utils.ui import INFO_COLOR, MUTED_COLOR, branded_embed
+from utils.sqlite import inserted_row_id
 
 
 logger = logging.getLogger(__name__)
@@ -114,12 +116,12 @@ class ChecklistModal(discord.ui.Modal):
         self.refresh_panel = refresh_panel
 
         if action == "add":
-            self.primary = discord.ui.TextInput(
+            self.primary: discord.ui.TextInput["ChecklistModal"] = discord.ui.TextInput(
                 label="Item text",
                 placeholder="What needs to be done?",
                 max_length=MAX_ITEM_LENGTH,
             )
-            self.secondary = discord.ui.TextInput(
+            self.secondary: discord.ui.TextInput["ChecklistModal"] = discord.ui.TextInput(
                 label="Position (optional)",
                 placeholder="Leave blank to add to the bottom",
                 required=False,
@@ -176,6 +178,7 @@ class ChecklistModal(discord.ui.Modal):
         self,
         interaction: discord.Interaction,
         error: Exception,
+        item: Optional[discord.ui.Item] = None,
     ) -> None:
         await self.cog.handle_component_error(interaction, "checklist modal", error)
 
@@ -233,6 +236,7 @@ class ChecklistItemSelectView(discord.ui.View):
         action: str,
     ) -> None:
         super().__init__(timeout=300)
+        self.cog = cog
         self.add_item(ChecklistItemSelect(cog, checklist_id, rows, action))
 
     async def on_error(
@@ -241,7 +245,7 @@ class ChecklistItemSelectView(discord.ui.View):
         error: Exception,
         item: discord.ui.Item,
     ) -> None:
-        await self.children[0].cog.handle_component_error(
+        await self.cog.handle_component_error(
             interaction,
             f"checklist item selector ({type(item).__name__})",
             error,
@@ -281,6 +285,7 @@ class ChecklistChannelSelect(discord.ui.ChannelSelect):
 class ChecklistChannelSelectView(discord.ui.View):
     def __init__(self, cog: "ChecklistCog", checklist_id: int) -> None:
         super().__init__(timeout=300)
+        self.cog = cog
         self.add_item(ChecklistChannelSelect(cog, checklist_id))
 
     async def on_error(
@@ -289,7 +294,7 @@ class ChecklistChannelSelectView(discord.ui.View):
         error: Exception,
         item: discord.ui.Item,
     ) -> None:
-        await self.children[0].cog.handle_component_error(
+        await self.cog.handle_component_error(
             interaction,
             f"checklist channel selector ({type(item).__name__})",
             error,
@@ -343,6 +348,7 @@ class ChecklistChoiceView(discord.ui.View):
         action: str,
     ) -> None:
         super().__init__(timeout=300)
+        self.cog = cog
         self.add_item(ChecklistChoiceSelect(cog, rows, action))
 
     async def on_error(
@@ -351,7 +357,7 @@ class ChecklistChoiceView(discord.ui.View):
         error: Exception,
         item: discord.ui.Item,
     ) -> None:
-        await self.children[0].cog.handle_component_error(
+        await self.cog.handle_component_error(
             interaction,
             f"checklist selector ({type(item).__name__})",
             error,
@@ -685,7 +691,7 @@ class ChecklistCog(commands.Cog):
         description="Manage persistent internal staff checklists",
     )
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: DatabaseBot) -> None:
         self.bot = bot
         self.allowed_role_ids = parse_id_set(
             os.getenv("CHECKLIST_ALLOWED_ROLE_IDS", "")
@@ -1036,7 +1042,7 @@ class ChecklistCog(commands.Cog):
                 name="Management",
                 value=(
                     f"Status: **{status}**\n"
-                    f"Active posts: **{active_posts['count']}**\n"
+                    f"Active posts: **{active_posts['count'] if active_posts else 0}**\n"
                     "Controls are private and permission-checked."
                 ),
                 inline=False,
@@ -1069,6 +1075,12 @@ class ChecklistCog(commands.Cog):
                 await interaction.response.send_message(message, ephemeral=True)
             return
         embed = await self.render_checklist(checklist_id, management=True)
+        if embed is None:
+            if interaction.response.is_done():
+                await interaction.followup.send("This checklist is no longer available.", ephemeral=True)
+            else:
+                await interaction.response.send_message("This checklist is no longer available.", ephemeral=True)
+            return
         view = ChecklistPanelView(self, checklist)
         if edit:
             if interaction.response.is_done():
@@ -1124,7 +1136,11 @@ class ChecklistCog(commands.Cog):
             try:
                 if channel is None:
                     channel = await self.bot.fetch_channel(int(post["channel_id"]))
-                message = await channel.fetch_message(int(post["message_id"]))
+                fetch = getattr(channel, "fetch_message", None)
+                if fetch is None:
+                    summary["failed"] += 1
+                    continue
+                message = await fetch(int(post["message_id"]))
                 await message.edit(
                     embed=embed,
                     view=PostedChecklistView(self, checklist),
@@ -1565,7 +1581,11 @@ class ChecklistCog(commands.Cog):
             try:
                 if channel is None:
                     channel = await self.bot.fetch_channel(int(post["channel_id"]))
-                message = await channel.fetch_message(int(post["message_id"]))
+                fetch = getattr(channel, "fetch_message", None)
+                if fetch is None:
+                    summary["failed"] += 1
+                    continue
+                message = await fetch(int(post["message_id"]))
                 await message.delete()
             except (discord.NotFound, discord.Forbidden):
                 new_status = "missing"
@@ -1678,7 +1698,7 @@ class ChecklistCog(commands.Cog):
             ),
         )
         await self.bot.db.commit()
-        checklist_id = int(cursor.lastrowid)
+        checklist_id = inserted_row_id(cursor.lastrowid)
         await cursor.close()
         post_result = None
         if post_channel:
@@ -1705,7 +1725,7 @@ class ChecklistCog(commands.Cog):
         await self.defer_private(interaction, thinking=True)
         if checklist:
             row = await self.resolve_checklist(
-                interaction.guild_id,
+                interaction_guild_id(interaction),
                 checklist,
                 ("active", "archived"),
             )
@@ -1824,7 +1844,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("active", "archived"),
         )
@@ -1855,7 +1875,7 @@ class ChecklistCog(commands.Cog):
         await self.defer_private(interaction, thinking=True)
         if checklist:
             row = await self.resolve_checklist(
-                interaction.guild_id,
+                interaction_guild_id(interaction),
                 checklist,
                 ("active",),
             )
@@ -1909,7 +1929,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("active", "archived"),
         )
@@ -1942,7 +1962,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("active",),
         )
@@ -1983,7 +2003,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("archived",),
         )
@@ -2020,7 +2040,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("active", "archived"),
         )
@@ -2050,7 +2070,7 @@ class ChecklistCog(commands.Cog):
             return
         await self.defer_private(interaction, thinking=True)
         row = await self.resolve_checklist(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             checklist,
             ("active", "archived", "deleted"),
         )
@@ -2165,5 +2185,5 @@ class ChecklistCog(commands.Cog):
         await self.bot.db.commit()
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(ChecklistCog(bot))

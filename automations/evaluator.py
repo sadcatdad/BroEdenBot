@@ -118,8 +118,8 @@ class Event:
         voice_change = sample.voice_change
         return cls(
             trigger=trigger,
-            actor=users.get(sample.actor_id),
-            subject=users.get(subject_id),
+            actor=users.get(sample.actor_id) if sample.actor_id else None,
+            subject=users.get(subject_id) if subject_id else None,
             actor_is_admin=sample.actor_is_admin,
             users=users,
             channel_id=sample.channel_id,

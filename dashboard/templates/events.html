@@ -8,9 +8,10 @@
   {% if view_mode == 'dashboard' %}<div class="action-buttons event-page-actions">{% if can('features.manage') %}<a class="button secondary" href="{{ url_for('feature_detail', feature_key='events') }}">Event settings</a>{% endif %}{% if can_create %}<a class="button event-create-button" href="{{ url_for('events_new') }}">Create event</a>{% endif %}</div>{% endif %}
 </section>
 {% if view_mode == 'dashboard' and can('event_drops.manage') %}<nav class="event-section-nav" aria-label="Events sections"><span aria-current="page">Scheduled events</span><a href="{{ url_for('event_drops_list') }}">Event Drops</a></nav>{% endif %}
-{% if message %}<div class="notice success">{{ message }}</div>{% endif %}
-{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
-{% if tracked_action %}<div class="notice" data-event-action-url="{{ url_for('events_action_status', action_id=tracked_action) }}">Checking event action #{{ tracked_action }}…</div>{% endif %}
+{% if message %}<div class="notice success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+<p role="status" class="notice" data-events-sync-warning hidden>Event updates are delayed. The dashboard will check again automatically.</p>
+{% if tracked_action %}<div class="notice" role="status" data-event-action-url="{{ url_for('events_action_status', action_id=tracked_action) }}">Checking event action #{{ tracked_action }}…</div>{% endif %}
 
 {% if next_event %}
 <section class="event-hero {{ 'has-artwork' if next_event.image_url else '' }}">

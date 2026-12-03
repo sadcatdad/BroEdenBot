@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 import aiosqlite
 
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 SOURCE_TYPES = {
@@ -296,7 +296,7 @@ def upsert_kb_source(
                     metadata_json,
                 ),
             )
-            source_id = int(cursor.lastrowid)
+            source_id = inserted_row_id(cursor.lastrowid)
         else:
             source_id = int(row["id"])
             connection.execute(
@@ -585,7 +585,7 @@ def excerpt_for_query(content: str, tokens: Iterable[str], limit: int = 360) -> 
 
 
 def format_kb_context(chunks: list[dict[str, Any]], *, max_chars: int = 18_000) -> str:
-    parts = []
+    parts: list[str] = []
     size = 0
     for index, chunk in enumerate(chunks, start=1):
         section = chunk.get("section_title") or "General"

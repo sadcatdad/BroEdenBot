@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from utils.brofiles import _connect, _now, initialize_brofile_schema
+from utils.sqlite import inserted_row_id
 
 
 MAX_STORAGE_ATTEMPTS = 3
@@ -86,7 +87,7 @@ def queue_media_upload(
             (int(media_id),),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return inserted_row_id(cursor.lastrowid)
 
 
 def queue_missing_media_uploads(

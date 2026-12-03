@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.staff_context import (
+from utils.staff_context import (  # noqa: E402 - direct script execution needs the project root above
     STAFF_CONTEXT_FTS_SQL,
     STAFF_CONTEXT_FTS_TRIGGER_SQL,
     STAFF_CONTEXT_INDEX_SQL,
@@ -131,7 +131,7 @@ def ensure_schema(connection: sqlite3.Connection) -> bool:
             )
             connection.execute("DROP TABLE staff_context_messages_legacy")
     connection.execute(STAFF_CONTEXT_TABLE_SQL)
-    columns = {
+    column_names = {
         row[1]
         for row in connection.execute(
             "PRAGMA table_info(staff_context_messages)"
@@ -147,7 +147,7 @@ def ensure_schema(connection: sqlite3.Connection) -> bool:
         ("deleted_at", "TEXT"),
         ("stored_at", "TEXT"),
     ):
-        if name not in columns:
+        if name not in column_names:
             connection.execute(
                 f"ALTER TABLE staff_context_messages ADD COLUMN {name} {definition}"
             )
@@ -245,7 +245,7 @@ def process_file(
         else inferred_channel_name
     )
     imported_at = utcnow_iso()
-    pending = []
+    pending: list[tuple] = []
 
     def flush() -> None:
         if not pending or args.dry_run:

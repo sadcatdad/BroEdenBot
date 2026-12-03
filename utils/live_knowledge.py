@@ -13,7 +13,7 @@ import aiosqlite
 
 from utils.ai_kb import chunk_text, normalize_kb_text
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 KNOWLEDGE_SOURCE_TYPES = {
@@ -254,7 +254,7 @@ async def list_knowledge_sources(
         (guild_id,),
     )
     try:
-        return await cursor.fetchall()
+        return list(await cursor.fetchall())
     finally:
         await cursor.close()
 
@@ -918,7 +918,7 @@ def queue_live_knowledge_sync(
             (payload_json, requested_by),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return inserted_row_id(cursor.lastrowid)
 
 
 def _delete_ai_kb_sources_for_channel_sync(

@@ -4,14 +4,14 @@
   <header class="page-heading">
     <div>
       <p class="eyebrow">Community profiles</p>
-      <h1><span class="bro-mark">BRO</span>file Management</h1>
+      <h1>Brofile Management</h1>
       <p class="muted">Moderate member profiles, manage private upload storage, and connect Discord roles to recognition badges.</p>
     </div>
     <a class="button secondary" href="{{ url_for('brofile_directory') }}">Open&nbsp;<span class="bro-mark">BRO</span>&nbsp;Directory</a>
   </header>
 
-  {% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
   <section class="metric-grid brofile-management-metrics" aria-label="BROfile summary">
     <article class="metric-card"><span>Saved profiles</span><strong>{{ page_data.total }}</strong><small>All member <span class="bro-mark">BRO</span>files</small></article>
@@ -94,7 +94,7 @@
     </div>
 
     {% if page_data.pages > 1 %}
-    <nav class="pagination brofile-pagination" aria-label="BROfile management pages">
+    <nav class="pagination brofile-pagination" aria-label="Brofile management pages">
       {% if page_data.page > 1 %}<a class="button secondary small" href="{{ url_for('brofile_management') }}?{{ {'q': page_data.query, 'page': page_data.page - 1}|urlencode }}#member-brofiles">Previous</a>{% endif %}
       <span>Page {{ page_data.page }} of {{ page_data.pages }}</span>
       {% if page_data.page < page_data.pages %}<a class="button secondary small" href="{{ url_for('brofile_management') }}?{{ {'q': page_data.query, 'page': page_data.page + 1}|urlencode }}#member-brofiles">Next</a>{% endif %}

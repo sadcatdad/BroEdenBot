@@ -353,7 +353,7 @@ def _query_terms(query: str) -> List[str]:
 
 def _sections(content: str):
     current_heading = "General"
-    current_lines = []
+    current_lines: list[str] = []
     for line in content.splitlines():
         if line.startswith("#"):
             if current_lines:

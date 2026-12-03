@@ -26,8 +26,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.exclusions import env_csv_ids, load_excluded_user_cache
-from utils.import_helpers import infer_export_channel
+from utils.exclusions import env_csv_ids, load_excluded_user_cache  # noqa: E402 - direct script execution needs the project root above
+from utils.import_helpers import infer_export_channel  # noqa: E402 - direct script execution needs the project root above
 
 
 UTC = dt.timezone.utc
@@ -1345,8 +1345,8 @@ def main() -> int:
     if dated:
         print(
             "  Overall date range: "
-            f"{min(r.earliest for r in dated).isoformat()} to "
-            f"{max(r.latest for r in dated).isoformat()}"
+            f"{min(r.earliest for r in dated if r.earliest is not None).isoformat()} to "
+            f"{max(r.latest for r in dated if r.latest is not None).isoformat()}"
         )
     else:
         print("  Overall date range: n/a")

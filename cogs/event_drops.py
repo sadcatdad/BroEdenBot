@@ -64,7 +64,7 @@ class ClaimButton(
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        cog = interaction.client.get_cog("EventDropsCog")
+        cog = getattr(interaction.client, "get_cog", lambda _: None)("EventDropsCog")
         if not cog:
             await interaction.followup.send(
                 "Event Drops is temporarily unavailable.", ephemeral=True
@@ -801,7 +801,7 @@ class EventDropsCog(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ):
         action = {"drop-now": "send", "drop-give": "give", "drop-remove": "remove"}.get(
-            interaction.command.name
+            getattr(interaction.command, "name", "")
         )
         if not action or not await self.command_allowed(interaction, action):
             return []
@@ -950,7 +950,7 @@ class EventDropsCog(commands.Cog):
     ):
         if not interaction.guild_id or interaction.user.bot:
             return []
-        name = interaction.command.name
+        name = getattr(interaction.command, "name", "")
         if name not in ("score", "leaderboard") and not self.bot_admin(
             interaction.user
         ):

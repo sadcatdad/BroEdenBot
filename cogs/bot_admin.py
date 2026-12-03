@@ -15,6 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.bot import DatabaseBot, interaction_guild
 from utils.ai_config import get_ai_config
 from utils.ai_service import (
     get_daily_ai_usage_usd,
@@ -188,7 +189,7 @@ def sanitize_logs(text: str) -> str:
     from utils.privacy import redact_sensitive_text
 
     text = redact_sensitive_text(text)
-    safe_lines = []
+    safe_lines: list[str] = []
     for line in text.replace("\x00", "").splitlines():
         if TRACEBACK_LINE_RE.search(line):
             if not safe_lines or safe_lines[-1] != "[traceback detail omitted]":
@@ -229,7 +230,7 @@ async def run_fixed_command(
         )
         return 1, "", type(exc).__name__
     return (
-        process.returncode,
+        process.returncode if process.returncode is not None else -1,
         stdout.decode("utf-8", "replace").strip(),
         stderr.decode("utf-8", "replace").strip(),
     )
@@ -307,7 +308,8 @@ class ManagementConfirmView(discord.ui.View):
 
     async def on_timeout(self) -> None:
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         if self.message is not None:
             try:
                 await self.message.edit(
@@ -334,7 +336,8 @@ class ManagementConfirmView(discord.ui.View):
             return
 
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         await interaction.response.edit_message(
             embed=branded_embed(
                 f"⚙️ {self.action_label} requested",
@@ -363,7 +366,8 @@ class ManagementConfirmView(discord.ui.View):
         button: discord.ui.Button,
     ) -> None:
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         await interaction.response.edit_message(
             embed=warning_embed(
                 f"{self.action_label} cancelled",
@@ -380,7 +384,7 @@ class BotAdmin(commands.Cog):
         description="Private BroEdenBot management tools",
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
 
     async def _require_access(self, interaction: discord.Interaction) -> bool:
@@ -473,7 +477,7 @@ class BotAdmin(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        guild = interaction.guild
+        guild = interaction_guild(interaction)
         git_hash_result, git_branch_result, git_status_result, service_result = (
             await asyncio.gather(
                 run_fixed_command(
@@ -619,7 +623,7 @@ class BotAdmin(commands.Cog):
             footer="Values and secrets are never displayed",
         )
         configured = [
-            f"{'✅' if (get_setting(name, '') if name in EDITABLE_SETTING_KEYS else os.getenv(name, '')).strip() else '⚠️'} `{name}`"
+            f"{'✅' if ((get_setting(name, '') or '') if name in EDITABLE_SETTING_KEYS else os.getenv(name, '')).strip() else '⚠️'} `{name}`"
             for name in STATUS_ENV_VARS
         ]
         midpoint = (len(configured) + 1) // 2
@@ -789,5 +793,5 @@ class BotAdmin(commands.Cog):
         )
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(BotAdmin(bot))

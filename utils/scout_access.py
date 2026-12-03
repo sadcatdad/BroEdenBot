@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import httpx
+from dashboard.oauth import DiscordOAuthError, fetch_session_member
 
 from dashboard.rbac import PERMISSION_KEYS, permissions_for_discord_member
 from utils.access import configured_owner_user_ids
@@ -32,19 +31,10 @@ async def discord_member_actor(service, guild, member):
 
 
 async def fetch_member(guild, uid):
-    token = os.getenv('DISCORD_TOKEN', '')
-    if not token:
-        raise PermissionError('Live Discord membership verification is unavailable.')
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.get(f'https://discord.com/api/v10/guilds/{int(guild)}/members/{int(uid)}', headers={'Authorization': f'Bot {token}'})
-            response.raise_for_status()
-            member = response.json()
-            if not isinstance(member, dict) or 'roles' not in member:
-                raise ValueError('Invalid member response')
-            return member
-    except (httpx.HTTPError, ValueError, TypeError):
-        raise PermissionError('Current server membership could not be verified. Try again shortly.') from None
+        return await fetch_session_member(str(guild), str(uid))
+    except DiscordOAuthError as exc:
+        raise PermissionError("Current server membership could not be verified. Try again shortly.") from exc
 
 
 async def dashboard_actor(request, service, guild):

@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import math
 import time
+from typing import Annotated
+
+from fastapi import Path as PathParameter
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -12,6 +15,8 @@ from starlette.responses import JSONResponse
 
 from dashboard.users import _connect
 
+
+DatabaseID = Annotated[int, PathParameter(ge=1, le=2**63 - 1)]
 
 LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 300

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional
 
 from utils.message_context import parse_timestamp
@@ -69,21 +70,20 @@ def scorecard_label(scorecard: Scorecard) -> str:
 def _sessions(rows: list[dict]) -> dict[str, tuple]:
     """Group the target's messages in each channel using a 30-minute gap."""
     sessions = {}
-    previous = {}
-    for row in sorted(rows, key=lambda row: parse_timestamp(row["timestamp"])):
-        stamp = parse_timestamp(row["timestamp"])
+    previous: dict[str, tuple[datetime, tuple]] = {}
+    for row in sorted(rows, key=lambda row: row["stamp"]):
+        stamp = row["stamp"]
         message_id = str(row["message_id"])
         channel = str(row["channel_id"])
-        last, session = previous.get(channel, (None, None))
-        if last is None or (stamp - last).total_seconds() > 1800:
-            session = (channel, message_id)
+        last = previous.get(channel)
+        session = last[1] if last and (stamp - last[0]).total_seconds() <= 1800 else (channel, message_id)
         previous[channel] = (stamp, session)
         sessions[message_id] = session
     return sessions
 
 
 def _supported_rating(rows: list[dict], sessions: dict) -> int:
-    stamps = sorted(parse_timestamp(row["timestamp"]) for row in rows)
+    stamps = sorted(row["stamp"] for row in rows)
     if not stamps:
         return 0
     dates = {stamp.date() for stamp in stamps}
@@ -103,8 +103,8 @@ def calculate_scorecard(
 ) -> Scorecard:
     """Award category credit only for cited, interpretable target messages."""
     by_id = {
-        str(row["message_id"]): row for row in map(dict, rows)
-        if row.get("message_id") and parse_timestamp(row.get("timestamp"))
+        str(row["message_id"]): {**row, "stamp": stamp} for row in map(dict, rows)
+        if row.get("message_id") and (stamp := parse_timestamp(row.get("timestamp"))) is not None
         and not any(row.get(flag) for flag in ("is_bot", "is_webhook", "is_deleted"))
         and re.sub(r"https?://\S+", "", str(row.get("content") or "")).strip()
     }
@@ -127,7 +127,7 @@ def calculate_scorecard(
     if _supported_rating([by_id[mid] for mid in positive_ids], sessions) < 4:
         ceiling = 89
     score = min(ceiling or 100, math.floor(BASELINE + bonus + 0.5))
-    stamps = sorted(parse_timestamp(row["timestamp"]) for row in by_id.values())
+    stamps = sorted(row["stamp"] for row in by_id.values())
     span = (stamps[-1] - stamps[0]).days
     if failed_chunks or span < 7:
         confidence = "Low"

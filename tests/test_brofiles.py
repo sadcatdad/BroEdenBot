@@ -299,7 +299,7 @@ class BrofileTests(unittest.TestCase):
         first_page = self.client.get("/brofiles/manage")
         self.assertEqual(first_page.status_code, 200)
         self.assertEqual(first_page.text.count('class="brofile-management-row"'), 15)
-        self.assertIn('class="bro-mark">BRO</span>file Management', first_page.text)
+        self.assertIn('<h1>Brofile Management</h1>', first_page.text)
         self.assertIn("<strong>BRO EDEN</strong>", first_page.text)
         self.assertIn(
             '<span class="bro-mark">BRO</span>file badge mappings',

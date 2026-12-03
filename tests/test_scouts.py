@@ -1,8 +1,5 @@
-import asyncio
-import importlib
 import json
 import os
-import sqlite3
 import tempfile
 import time
 import unittest
@@ -320,7 +317,9 @@ class ScoutAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d['channel_id'],'2')
         self.assertEqual(d['count'],4)
         e=self.entry(discord.AuditLogAction.member_move)
-        e.id=124;e.target=None;e.extra.count=2
+        e.id=124
+        e.target=None
+        e.extra.count=2
         await self.cog.ingest_audit(self.guild,e)
         rows=self.s.rows("SELECT data FROM scout_records WHERE source_key='audit:124'")
         self.assertEqual(json.loads(rows[0]['data'])['target_id'],'')

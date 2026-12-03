@@ -1,12 +1,15 @@
 import re
 import unicodedata
 from datetime import date, datetime, timezone
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Union
 
 from PIL import ImageDraw, ImageFont
 
 from .models import RenderState
 from .theme import FALLBACK_FONTS, PRIMARY_FONT, TYPOGRAPHY
+
+
+Font = Union[ImageFont.ImageFont, ImageFont.FreeTypeFont]
 
 
 FONT_FAMILIES = {
@@ -22,7 +25,7 @@ def load_font(
     family: Optional[str] = None,
     *,
     size_override: Optional[float] = None,
-) -> ImageFont.FreeTypeFont:
+) -> Font:
     base_size = float(size_override) if size_override is not None else TYPOGRAPHY[role]
     size = max(10, int(round(base_size * scale)))
     preferred = FONT_FAMILIES.get(str(family or ""))
@@ -33,7 +36,7 @@ def load_font(
                 return ImageFont.truetype(str(path), size)
             except OSError:
                 continue
-    return ImageFont.load_default()
+    return ImageFont.load_default(size=size)
 
 
 def plain_text(value: object) -> str:
@@ -48,7 +51,7 @@ def plain_text(value: object) -> str:
 
 def text_with_glyph_fallbacks(
     text: str,
-    font: ImageFont.FreeTypeFont,
+    font: Font,
 ) -> str:
     """Replace unsupported glyphs without exposing font tofu boxes."""
     text = text.replace("🏳️‍🌈", "🌈")
@@ -84,7 +87,7 @@ def text_with_glyph_fallbacks(
 def truncate_text(
     draw: ImageDraw.ImageDraw,
     text: object,
-    font: ImageFont.FreeTypeFont,
+    font: Font,
     max_width: float,
     state: Optional[RenderState] = None,
 ) -> str:
@@ -111,7 +114,7 @@ def truncate_text(
 def wrap_text(
     draw: ImageDraw.ImageDraw,
     text: object,
-    font: ImageFont.FreeTypeFont,
+    font: Font,
     max_width: float,
     max_lines: int,
     state: Optional[RenderState] = None,
@@ -171,6 +174,7 @@ def format_date_range(start: Optional[date], end: Optional[date]) -> str:
     if start is None and end is None:
         return "All time"
     if start is None:
+        assert end is not None
         return "Through {}".format(end.strftime("%b %-d, %Y"))
     if end is None:
         return "Since {}".format(start.strftime("%b %-d, %Y"))

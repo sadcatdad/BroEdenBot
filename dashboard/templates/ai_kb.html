@@ -8,8 +8,8 @@
   {% if can('ai.manage') %}<a class="button" href="{{ url_for('ai_kb_new') }}">Add source</a>{% endif %}
 </div>
 <p class="muted">Public sources can be used by member-facing /ask responses. Staff-only sources are only available to staff tools like context summaries and rulecard drafting.</p>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card-grid">
   <article class="card"><p class="label">Sources</p><p class="metric">{{ kb_status.total_sources }}</p></article>
@@ -35,7 +35,7 @@
         <td><span class="badge">{{ source.source_type }}</span></td>
         <td><span class="badge visibility-{{ source.source_visibility }}">{{ source.source_visibility }}</span></td>
         <td>{{ source.chunk_count }}</td>
-        <td>{{ source.updated_at }}</td>
+        <td>{{ source.updated_at|friendly_datetime("—") }}</td>
         <td>
           {% if can('ai.manage') %}<div class="table-actions">
             <a class="button secondary small" href="{{ url_for('ai_kb_edit', source_name=source.source_name) }}">Edit</a>

@@ -10,16 +10,16 @@ import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
+from argparse import Namespace
 from typing import Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts import import_discord_history as activity_importer
-from scripts import import_message_context as context_importer
-from utils.import_helpers import (
+from scripts import import_discord_history as activity_importer  # noqa: E402 - direct script execution needs the project root above
+from scripts import import_message_context as context_importer  # noqa: E402 - direct script execution needs the project root above
+from utils.import_helpers import (  # noqa: E402 - direct script execution needs the project root above
     get_json_activity_imported_channel_ids,
     infer_export_channel,
 )
@@ -106,8 +106,8 @@ def _context_args(
     args: argparse.Namespace,
     channel_id: str,
     channel_name: str,
-) -> SimpleNamespace:
-    return SimpleNamespace(
+) -> Namespace:
+    return Namespace(
         guild_id=str(args.guild_id),
         channel_id=channel_id,
         channel_name=channel_name,
@@ -119,8 +119,8 @@ def _activity_args(
     args: argparse.Namespace,
     channel_id: int,
     channel_name: str,
-) -> SimpleNamespace:
-    return SimpleNamespace(
+) -> Namespace:
+    return Namespace(
         guild_id=args.guild_id,
         database=args.activity_database,
         channel_id=channel_id,
@@ -168,7 +168,7 @@ def _open_activity_database(
 ) -> Optional[sqlite3.Connection]:
     if args.context_only:
         return None
-    activity_args = SimpleNamespace(
+    activity_args = Namespace(
         database=args.activity_database,
         dry_run=args.dry_run,
     )
@@ -179,7 +179,7 @@ def _open_activity_database(
 
 
 def _files(args: argparse.Namespace) -> list[Path]:
-    context_args = SimpleNamespace(
+    context_args = Namespace(
         file=args.file,
         folder=args.folder,
         archive_folder=args.archive_folder,

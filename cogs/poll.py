@@ -11,6 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from utils.bot import DatabaseBot
 from utils.ui import (
     INFO_COLOR,
     branded_embed,
@@ -101,7 +102,7 @@ def deserialize_options(value: str) -> list[str]:
 
 
 class Poll(commands.Cog):
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
 
     async def cog_load(self) -> None:
@@ -163,6 +164,10 @@ class Poll(commands.Cog):
         options: app_commands.Range[str, 3, 2_000],
         time: app_commands.Range[str, 1, 100],
     ) -> None:
+        channel = interaction.channel
+        if not isinstance(channel, discord.abc.Messageable):
+            await interaction.response.send_message("Choose a channel where the bot can post a poll.", ephemeral=True)
+            return
         seconds = parse_duration(str(time))
         if not seconds:
             await interaction.response.send_message(
@@ -189,12 +194,12 @@ class Poll(commands.Cog):
             str(question).strip(),
             serialize_options(parsed_options),
             end.isoformat(),
-            interaction.channel.id,
+            channel.id,
             0,
         )
         embed, file, view = await self.create_poll(provisional_data)
         try:
-            poll_message = await interaction.channel.send(
+            poll_message = await channel.send(
                 embed=embed,
                 file=file,
                 view=view,
@@ -275,6 +280,8 @@ class Poll(commands.Cog):
         try:
             if channel is None:
                 channel = await self.bot.fetch_channel(channel_id)
+            if not isinstance(channel, discord.abc.Messageable):
+                raise ValueError("The poll channel no longer supports messages.")
             embed, file, view = await self.create_poll(poll_data)
             try:
                 message = await channel.fetch_message(message_id)
@@ -317,7 +324,7 @@ class Poll(commands.Cog):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         if not custom_id.startswith("poll|"):
             return
@@ -468,5 +475,5 @@ class Poll(commands.Cog):
         return embed, file, view
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(Poll(bot))

@@ -2,7 +2,7 @@
 
 This runbook moves the authenticated member platform from
 `dashboard.broeden.com` to `garden.broeden.com` without changing databases,
-Discord role mappings, permissions, or Railway volumes.
+Discord role mappings, permissions, or persistent volumes.
 
 ## Application configuration
 
@@ -22,14 +22,7 @@ not transfer to `garden.broeden.com`; members sign in once on the new hostname.
 Do not set a parent-domain cookie solely to avoid that one-time login.
 
 The app has no cross-origin browser API and does not require CORS. It does not
-currently enforce an allowed-host list. Railway's internal health hostname can
-therefore continue to reach `/health`, while only explicitly listed legacy
-hosts redirect.
-
-The Railway startup command trusts the platform edge's forwarded scheme and
-host headers. This keeps login and permission redirects on `https://` behind
-Cloudflare and Railway. Do not copy the Railway-only
-`--forwarded-allow-ips="*"` setting to a directly exposed local deployment.
+currently enforce an allowed-host list. Internal health requests can reach `/health`. Only listed legacy hosts redirect. The container trusts forwarded headers from the tunnel. Keep its port private.
 
 ## Discord Developer Portal
 
@@ -45,22 +38,7 @@ The authorization request and token exchange must use the same exact redirect
 URI. Do not rely on the old hostname redirect for an OAuth callback already in
 flight; start the login again on The Garden.
 
-## Cloudflare and Railway routing
-
-First identify which pattern currently serves `dashboard.broeden.com`.
-
-### If Railway owns the public origin
-
-1. In the existing Railway `broedenbot` service, confirm the source branch is
-   `main` and the latest deployment contains this migration.
-2. Add `garden.broeden.com` as a custom domain on that same service. Do not
-   create a second service or volume.
-3. In Cloudflare DNS, add the CNAME target Railway displays. Use the proxy mode
-   required by the existing working domain and allow Railway's certificate to
-   become ready.
-4. Verify `https://garden.broeden.com/health` returns HTTP 200.
-
-### If Cloudflare Tunnel owns the public origin
+## Cloudflare Tunnel routing
 
 1. Open the existing tunnel and copy the current
    `dashboard.broeden.com` public-hostname service target.
@@ -69,7 +47,7 @@ First identify which pattern currently serves `dashboard.broeden.com`.
 4. Verify the tunnel connector and origin are healthy, then verify
    `https://garden.broeden.com/health` returns HTTP 200.
 
-Do not configure both patterns for the same hostname. A Cloudflare 502 means
+A Cloudflare 502 means
 DNS reached Cloudflare but its configured origin or tunnel did not return a
 valid response; fix that origin path before enabling the redirect.
 
@@ -101,11 +79,11 @@ an application session.
    `SameSite=Lax`.
 8. An anonymous request to `/events` redirects to an
    `https://garden.broeden.com/login` URL, never `http://`.
-9. Railway health, logs, database mounts, and replica count are unchanged.
+9. Container health, logs, database mounts, and replica count are unchanged.
 
 ## Rollback
 
-Disable the Cloudflare redirect, restore the old Railway/tunnel custom hostname,
+Disable the Cloudflare redirect, restore the old tunnel custom hostname,
 set `DISCORD_OAUTH_REDIRECT_URI` back to the old callback, and redeploy. Keep the
 same databases, volume, signing key, and OAuth client secret. The code change is
 schema-free and requires no database rollback.

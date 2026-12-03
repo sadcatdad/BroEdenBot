@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cogs.scouts import ScoutsCog, ScoutModal, DeliveryStatus
+from cogs.scouts import ScoutsCog, ScoutModal
 from dashboard.rbac import PERMISSION_KEYS
 from utils.scouts import Actor, Scouts, DEFAULTS
 
@@ -207,7 +207,7 @@ class ScoutLogWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_audit_reconciliation_cannot_block_saved_manual_delivery(self):
         self.guild.id = 1
         self.s.save_settings(self.actor,dict(self.s.settings('1'),automatic_enabled=True))
-        record = self.s.manual(self.actor,self.values(),MESSAGE)
+        self.s.manual(self.actor,self.values(),MESSAGE)
         entered, release = asyncio.Event(), asyncio.Event()
         async def slow_audit(*args):
             entered.set()
@@ -239,14 +239,16 @@ class ScoutLogWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_commands_offer_recent_record_autocomplete_and_configured_questions(self):
         record=self.s.manual(self.actor,self.values())
-        interaction=self.interaction();interaction.command=SimpleNamespace(name='edit')
+        interaction=self.interaction()
+        interaction.command=SimpleNamespace(name='edit')
         choices=await self.cog.select_record(interaction,'What happened')
         self.assertEqual(choices[0].value,record['short_id'])
         self.assertIn('What happened',choices[0].name)
         parameters={p.display_name:p for p in ScoutsCog.log_activity.parameters}
         self.assertTrue(parameters['follow_up_to'].autocomplete)
         self.assertIn('message_link',parameters)
-        cfg=self.s.settings('1');cfg['forms']['activity'][4].update(label='Do you need help?',enabled=True,required=True)
+        cfg=self.s.settings('1')
+        cfg['forms']['activity'][4].update(label='Do you need help?',enabled=True,required=True)
         self.s.save_settings(self.actor,cfg)
         await ScoutsCog.log_activity.callback(self.cog,interaction)
         modal=interaction.followup.send.call_args.kwargs['view'].factory()

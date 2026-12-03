@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-from typing import Optional
+from typing import Any, Optional, Union
+from typing_extensions import TypeGuard
 
 import discord
 import requests
@@ -11,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
+from utils.bot import DatabaseBot
 from utils.stats_visuals.text import FONT_FAMILIES
 from utils.ui import (
     INFO_COLOR,
@@ -33,14 +35,17 @@ def can_manage_queue(member: object) -> bool:
     )
 
 
-def is_queue_channel(channel: object) -> bool:
+QueueChannel = Union[discord.VoiceChannel, discord.StageChannel]
+
+
+def is_queue_channel(channel: object) -> TypeGuard[QueueChannel]:
     return isinstance(channel, (discord.VoiceChannel, discord.StageChannel))
 
 
 class Queue(commands.Cog):
     queue = app_commands.Group(name="queue", description="Queue commands")
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
         self.history: dict[int, discord.Message] = {}
         self._channel_locks: dict[int, asyncio.Lock] = {}
@@ -155,7 +160,7 @@ class Queue(commands.Cog):
 
     async def create_queue_dashboard(
         self,
-        channel: discord.abc.GuildChannel,
+        channel: QueueChannel,
     ) -> tuple[discord.Embed, Optional[discord.File], discord.ui.View]:
         locked = await self._is_locked(channel.id)
         user_ids = await self._queue_user_ids(channel.id)
@@ -243,6 +248,8 @@ class Queue(commands.Cog):
         return embed, file, view
 
     async def update_queue(self, interaction: discord.Interaction) -> None:
+        if not is_queue_channel(interaction.channel):
+            raise ValueError("This dashboard requires a voice or stage channel.")
         embed, file, view = await self.create_queue_dashboard(interaction.channel)
         attachments = [file] if file else []
         await interaction.edit_original_response(
@@ -259,7 +266,7 @@ class Queue(commands.Cog):
 
     async def send_queue(
         self,
-        channel: discord.abc.Messageable,
+        channel: QueueChannel,
         content: Optional[str] = None,
     ) -> discord.Message:
         previous = self.history.get(channel.id)
@@ -281,7 +288,7 @@ class Queue(commands.Cog):
                 pass
 
         embed, file, view = await self.create_queue_dashboard(channel)
-        kwargs = {"content": content, "embed": embed, "view": view}
+        kwargs: dict[str, Any] = {"content": content, "embed": embed, "view": view}
         if file:
             kwargs["file"] = file
         message = await channel.send(**kwargs)
@@ -374,11 +381,11 @@ class Queue(commands.Cog):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         if not custom_id.startswith("queue|"):
             return
-        if interaction.guild is None or interaction.channel is None:
+        if interaction.guild is None or not is_queue_channel(interaction.channel):
             return
         parts = custom_id.split("|", 1)
         if len(parts) != 2 or parts[1] not in {"join", "leave", "delay", "pull"}:
@@ -437,7 +444,8 @@ class Queue(commands.Cog):
                         "You are already in this queue.",
                     )
                 elif not (
-                    interaction.user.voice
+                    isinstance(interaction.user, discord.Member)
+                    and interaction.user.voice
                     and interaction.user.voice.channel
                     and interaction.user.voice.channel.id
                     == interaction.channel.id
@@ -519,7 +527,7 @@ class Queue(commands.Cog):
     @queue.command(name="lock", description="Pause new queue entries")
     @app_commands.default_permissions(manage_channels=True)
     async def queue_lock(self, interaction: discord.Interaction) -> None:
-        if not await self._require_manager(interaction):
+        if not await self._require_manager(interaction) or not is_queue_channel(interaction.channel):
             return
         await interaction.response.defer(ephemeral=True)
         await self.bot.db.execute(
@@ -539,7 +547,7 @@ class Queue(commands.Cog):
     @queue.command(name="unlock", description="Allow new queue entries")
     @app_commands.default_permissions(manage_channels=True)
     async def queue_unlock(self, interaction: discord.Interaction) -> None:
-        if not await self._require_manager(interaction):
+        if not await self._require_manager(interaction) or not is_queue_channel(interaction.channel):
             return
         await interaction.response.defer(ephemeral=True)
         await self.bot.db.execute(
@@ -564,7 +572,7 @@ class Queue(commands.Cog):
         user: discord.Member,
         position: app_commands.Range[int, 1],
     ) -> None:
-        if not await self._require_manager(interaction):
+        if not await self._require_manager(interaction) or not is_queue_channel(interaction.channel):
             return
         await interaction.response.defer(ephemeral=True)
         user_ids = await self._queue_user_ids(interaction.channel.id)
@@ -594,7 +602,7 @@ class Queue(commands.Cog):
     async def move_user(
         self,
         user_id: int,
-        position: object,
+        position: Union[int, str],
         channel_id: int,
     ) -> int:
         users = await self._queue_user_ids(channel_id)
@@ -626,7 +634,7 @@ class Queue(commands.Cog):
         interaction: discord.Interaction,
         user: discord.Member,
     ) -> None:
-        if not await self._require_manager(interaction):
+        if not await self._require_manager(interaction) or not is_queue_channel(interaction.channel):
             return
         await interaction.response.defer(ephemeral=True)
         cursor = await self.bot.db.execute(
@@ -670,7 +678,8 @@ class Queue(commands.Cog):
                 await ctx.message.add_reaction("🔒")
                 return
             if not (
-                ctx.author.voice
+                isinstance(ctx.author, discord.Member)
+                and ctx.author.voice
                 and ctx.author.voice.channel
                 and ctx.author.voice.channel.id == ctx.channel.id
             ):
@@ -737,7 +746,7 @@ class Queue(commands.Cog):
     async def pull_from_queue(
         self,
         by: discord.abc.User,
-        channel: discord.abc.GuildChannel,
+        channel: QueueChannel,
     ) -> bool:
         cursor = await self.bot.db.execute(
             """
@@ -786,5 +795,5 @@ class Queue(commands.Cog):
         return True
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(Queue(bot))

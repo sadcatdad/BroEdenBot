@@ -8,6 +8,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from utils.discord_membership import discord_id, validate_member
+
 
 DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
@@ -23,7 +25,7 @@ class DiscordOAuthError(RuntimeError):
 async def fetch_session_member(guild_id: str, user_id: str) -> dict[str, Any]:
     """Refresh membership with the bot credential, independent of the OAuth grant."""
     token = os.getenv("DISCORD_TOKEN", "").strip()
-    if not token or not guild_id.isascii() or not guild_id.isdecimal() or not user_id.isascii() or not user_id.isdecimal():
+    if not token or not discord_id(guild_id) or not discord_id(user_id):
         raise DiscordOAuthError("Discord membership refresh is unavailable.")
     try:
         async with httpx.AsyncClient(timeout=8) as client:
@@ -32,9 +34,7 @@ async def fetch_session_member(guild_id: str, user_id: str) -> dict[str, Any]:
             if response.status_code == 404 and response.json().get("code") == 10007:
                 raise PermissionError("Your Discord account is no longer a member of the server.")
             response.raise_for_status()
-            member = response.json()
-            if str(member["user"]["id"]) != user_id or not isinstance(member["roles"], list):
-                raise ValueError("Invalid Discord member response")
+            member = validate_member(response.json(), user_id)
     except (httpx.HTTPError, AttributeError, KeyError, ValueError, TypeError) as error:
         raise DiscordOAuthError("Discord membership refresh is unavailable.") from error
     if member.get("pending") or member["user"].get("bot"):
@@ -117,10 +117,14 @@ async def fetch_discord_identity(code: str) -> dict[str, Any]:
         raise
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise DiscordOAuthError("Discord login could not be completed.") from exc
-    if not isinstance(identity, dict) or not str(identity.get("id", "")).isdigit():
+    if not isinstance(identity, dict) or not discord_id(identity.get("id")):
         raise DiscordOAuthError("Discord identity could not be verified.")
-    if not isinstance(member, dict):
-        raise DiscordOAuthError("Discord server membership could not be verified.")
+    try:
+        if isinstance(member, dict) and "user" not in member:
+            member = {**member, "user": identity}
+        member = validate_member(member, identity["id"])
+    except ValueError as exc:
+        raise DiscordOAuthError("Discord server membership could not be verified.") from exc
     identity["_guild_id"] = guild_id
     identity["_guild_member"] = member
     return identity

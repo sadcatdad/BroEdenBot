@@ -336,7 +336,7 @@ class DashboardOAuthTests(unittest.TestCase):
         with patch("dashboard.auth.fetch_session_member", side_effect=DiscordOAuthError("Unavailable")):
             response = self.client.get("/settings", follow_redirects=False)
         self.assertEqual(response.status_code, 503)
-        self.assertNotIn("expires=Thu, 01 Jan 1970", response.headers["set-cookie"])
+        self.assertTrue(self.client.cookies.get("broeden_dashboard_session"))
         member = {"user": identity, "roles": ["777777777777777777"]}
         with patch("dashboard.auth.fetch_session_member", return_value=member) as check:
             self.assertEqual(self.client.get("/settings", follow_redirects=False).status_code, 200)

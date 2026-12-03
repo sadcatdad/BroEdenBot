@@ -1,4 +1,3 @@
-import json
 import unittest
 from tests import test_scouts as fixtures
 from utils.scouts import Actor,status_key,status_label,record_title
@@ -12,7 +11,8 @@ class ScoutWorkflowTests(unittest.TestCase):
         return self.s.manual(actor or self.scout,dict(type='other',summary='Context',action='Reminder',outcome='Waiting'),source=source)
 
     def test_defaults_and_recorded_system_evidence_have_clear_labels(self):
-        r=self.activity();e=self.s.escalate(self.scout,'Need help')
+        r=self.activity()
+        e=self.s.escalate(self.scout,'Need help')
         self.assertEqual((r['status'],status_label(r)),('logged','Logged'))
         self.assertEqual((e['status'],status_label(e)),('open','Open'))
         system=self.s.system('1','audit:100',fixtures.confirmed_action())
@@ -21,7 +21,8 @@ class ScoutWorkflowTests(unittest.TestCase):
         self.assertFalse(self.s.can_change_status(self.admin,system))
 
     def test_own_activity_transitions_preserve_content_history_and_delivery(self):
-        r=self.activity();original=dict(r['data'])
+        r=self.activity()
+        original=dict(r['data'])
         for status in ('needs_follow_up','in_progress','resolved','logged'):
             r=self.s.change_status(self.scout,r['short_id'],status,r['version'],'Status context')
             self.assertEqual(r['status'],status)
@@ -39,14 +40,18 @@ class ScoutWorkflowTests(unittest.TestCase):
 
     def test_cross_author_status_permission_is_independent_of_review_and_creation(self):
         r=self.activity(self.admin)
-        with self.assertRaises(PermissionError):self.s.change_status(self.scout,r['id'],'resolved',1)
+        with self.assertRaises(PermissionError):
+            self.s.change_status(self.scout,r['id'],'resolved',1)
         reviewer=Actor('1','11',frozenset({'scouts.activity.view','scouts.activity.review'}))
-        with self.assertRaises(PermissionError):self.s.change_status(reviewer,r['id'],'resolved',1)
+        with self.assertRaises(PermissionError):
+            self.s.change_status(reviewer,r['id'],'resolved',1)
         manager=Actor('1','11',frozenset({'scouts.activity.view','scouts.activity.status.manage'}))
         saved=self.s.change_status(manager,r['id'],'resolved',1)
         self.assertEqual(saved['data']['status_update']['actor_id'],'11')
-        with self.assertRaises(PermissionError):self.s.change_status(Actor('1','11',manager.permissions,False),r['id'],'logged',2)
-        with self.assertRaises(PermissionError):self.s.change_status(Actor('1','11',frozenset({'scouts.activity.status.manage'})),r['id'],'logged',2)
+        with self.assertRaises(PermissionError):
+            self.s.change_status(Actor('1','11',manager.permissions,False),r['id'],'logged',2)
+        with self.assertRaises(PermissionError):
+            self.s.change_status(Actor('1','11',frozenset({'scouts.activity.status.manage'})),r['id'],'logged',2)
 
     def test_escalation_resolve_cancel_reopen_never_closes_parent_report(self):
         report=self.s.report('1','80',dict(message_id='100',channel_id='2',content='Context'),'Other','Private','r')
@@ -58,17 +63,23 @@ class ScoutWorkflowTests(unittest.TestCase):
 
     def test_invalid_stale_foreign_void_and_immutable_record_changes_are_rejected(self):
         r=self.activity()
-        with self.assertRaises(ValueError):self.s.change_status(self.scout,r['id'],'cancelled',1)
+        with self.assertRaises(ValueError):
+            self.s.change_status(self.scout,r['id'],'cancelled',1)
         self.s.change_status(self.scout,r['id'],'in_progress',1)
-        with self.assertRaisesRegex(ValueError,'Reload'):self.s.change_status(self.scout,r['id'],'resolved',1)
-        with self.assertRaises(ValueError):self.s.change_status(Actor('2','10',self.scout.permissions),r['id'],'resolved',2)
+        with self.assertRaisesRegex(ValueError,'Reload'):
+            self.s.change_status(self.scout,r['id'],'resolved',1)
+        with self.assertRaises(ValueError):
+            self.s.change_status(Actor('2','10',self.scout.permissions),r['id'],'resolved',2)
         self.s.void(self.admin,r['id'],'Mistake')
-        with self.assertRaises(PermissionError):self.s.change_status(self.admin,r['id'],'logged',3)
+        with self.assertRaises(PermissionError):
+            self.s.change_status(self.admin,r['id'],'logged',3)
         system=self.s.system('1','audit:100',fixtures.confirmed_action())
-        with self.assertRaises(ValueError):self.s.change_status(self.admin,system['id'],'resolved',1)
+        with self.assertRaises(ValueError):
+            self.s.change_status(self.admin,system['id'],'resolved',1)
 
     def test_legacy_statuses_display_and_filter_without_rewriting_evidence(self):
-        r=self.activity();e=self.s.escalate(self.scout,'Legacy help')
+        r=self.activity()
+        e=self.s.escalate(self.scout,'Legacy help')
         with self.s.connect() as c:
             c.execute("UPDATE scout_records SET status='active' WHERE id=?",(r['id'],))
             c.execute("UPDATE scout_records SET status='escalated' WHERE id=?",(e['id'],))
@@ -86,4 +97,5 @@ class ScoutWorkflowTests(unittest.TestCase):
         self.assertEqual(saved['version'],2)
         self.assertEqual(self.s.revisions(self.admin,r['id'])[-1]['action'],'status_note_added')
         self.assertEqual(self.s.change_status(self.scout,r['id'],'logged',1,'More context for this record')['version'],2)
-        with self.assertRaises(ValueError):self.s.change_status(self.scout,r['id'],'logged',1,'A different note')
+        with self.assertRaises(ValueError):
+            self.s.change_status(self.scout,r['id'],'logged',1,'A different note')

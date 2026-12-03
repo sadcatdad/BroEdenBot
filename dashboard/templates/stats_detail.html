@@ -7,8 +7,8 @@
   </div>
   <span class="badge status-{{ stat.display_status }}">{{ stat.display_status }}</span>
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card">
   <div class="detail-grid">
@@ -17,7 +17,7 @@
     <div><span>Channel ID</span><strong>{{ stat.channel_id or "—" }}</strong></div>
     <div><span>Message ID</span><strong>{{ stat.message_id or "—" }}</strong></div>
     <div><span>Report type</span><strong>{{ stat.report_type or "role roster" }}</strong></div>
-    <div><span>Last updated</span><strong>{{ stat.updated_at or "—" }}</strong></div>
+    <div><span>Last updated</span><strong>{{ stat.updated_at|friendly_datetime("—") }}</strong></div>
     <div><span>Last error</span><strong>{{ stat.last_error or "None" }}</strong></div>
     <div><span>Stored members</span><strong>{{ stat.member_count }}</strong></div>
   </div>
@@ -60,7 +60,7 @@
         <td>{{ (member.display_name or "—")|display_name }}</td>
         <td>{{ member.role_id or "—" }}</td>
         <td>{{ member.category or "—" }}</td>
-        <td>{{ member.joined_at or "—" }}</td>
+        <td>{{ member.joined_at|friendly_datetime("—") }}</td>
       </tr>
       {% endfor %}
       </tbody>

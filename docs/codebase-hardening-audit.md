@@ -69,7 +69,7 @@ version updates, so retain the normal database/assets backups and rollout checks
 The in-app login throttle trusts only the client address resolved by the ASGI
 server. Configure the actual proxy trust boundary correctly. Shared proxy/NAT
 addresses share a limit, and internet-facing installations should also use an
-edge rate limit. Railway's existing wildcard forwarded-header trust assumes
+edge rate limit. The container’s wildcard forwarded-header trust assumes
 its app port is reachable only through the trusted ingress; verify that
 assumption before exposing any direct origin access.
 

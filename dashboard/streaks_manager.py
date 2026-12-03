@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dashboard.db import find_database_path, readonly_connection, table_names, writable_connection
 from utils.settings import get_int_setting, get_setting
 from utils.streaks import STREAK_SCHEMA, compute_streaks, is_streak_milestone
+from utils.sqlite import inserted_row_id
 
 
 MEMBER_LIMIT = 250
@@ -254,7 +255,7 @@ def queue_streak_restore(
             ),
         )
         connection.commit()
-        return int(cursor.lastrowid), True
+        return inserted_row_id(cursor.lastrowid), True
 
 
 def _recompute_member(connection, guild_id: str, user_id: str) -> tuple[int, int]:
@@ -344,7 +345,7 @@ def adjust_streak_day(
                 now,
             ),
         )
-        adjustment_id = int(cursor.lastrowid)
+        adjustment_id = inserted_row_id(cursor.lastrowid)
         if normalized_action == "add":
             source_message_id = f"dashboard:{adjustment_id}"
             connection.execute(

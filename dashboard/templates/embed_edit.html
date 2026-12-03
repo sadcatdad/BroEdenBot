@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-heading embed-editor-heading">
   <div>
-    <a class="muted back-link" href="{{ url_for('embed_templates') }}">← Embed/Message Editor</a>
+    <a class="muted back-link" href="{{ url_for('embed_templates') }}">← Message Studio</a>
     <h1>{{ embed_template.name if embed_template and embed_template.id else "New " ~ (asset_type|title) }}</h1>
   </div>
   <div class="action-buttons">
@@ -14,8 +14,8 @@
     {% if can('message_studio.manage') %}<button class="button" type="submit" form="embed-editor-form">Save</button>{% endif %}
   </div>
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 {% if embed_template and embed_template.features %}<div class="alert warning"><strong>Feature asset:</strong> the configured feature sends this asset's message, embed cards (when applicable), and buttons after resolving supported placeholders.</div>{% endif %}
 {% if embed_template and embed_template.features %}<div class="muted embed-feature-usage">Used by: {{ embed_template.features|join(', ') }}.</div>{% endif %}
 

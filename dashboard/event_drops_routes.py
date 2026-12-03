@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Optional
 import asyncio
 from utils.csv_export import SafeCSVWriter
 import io
@@ -13,6 +14,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from dashboard.formatting import friendly_datetime
 from dashboard.auth import csrf_is_valid, current_user
 from dashboard.events_manager import (
     MAX_EVENT_IMAGE_BYTES,
@@ -65,13 +67,7 @@ def form_values(form):
 
 
 def display_time(value):
-    return (
-        datetime.fromtimestamp(float(value), event_timezone()).strftime(
-            "%b %d, %Y · %I:%M %p %Z"
-        )
-        if value
-        else "—"
-    )
+    return friendly_datetime(value, "—", event_timezone())
 
 
 def install_event_drop_routes(app, templates, context):
@@ -329,7 +325,7 @@ def install_event_drop_routes(app, templates, context):
         svc = service()
         scoped_campaign(svc, campaign_id)
         kind = str(form.get("action", ""))
-        destination = campaign_id
+        destination: Optional[int] = campaign_id
         try:
             if kind == "end" and form.get("confirmation") != "END":
                 raise ValueError(

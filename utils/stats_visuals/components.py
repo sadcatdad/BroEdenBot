@@ -17,7 +17,10 @@ Color = Tuple[int, int, int]
 def _style_color(style: Mapping[str, Any], key: str, fallback: Color) -> Color:
     value = str(style.get(key, "") or "").strip().lstrip("#")
     try:
-        return tuple(bytes.fromhex(value)) if len(value) == 6 else fallback
+        if len(value) != 6:
+            return fallback
+        red, green, blue = bytes.fromhex(value)
+        return red, green, blue
     except ValueError:
         return fallback
 

@@ -268,7 +268,7 @@
 .auto-feedback, #automation-status { padding: 0.5rem 0.7rem; border-inline-start: 3px solid #9cce89; overflow-wrap: anywhere; white-space: pre-wrap; }
 .auto-feedback.auto-error, #automation-status.auto-error { border-inline-start-color: #ffae99; }
 .auto-trace-detail { display: block; }
-@media (max-width: 980px) {
+@media (max-width: 1023px) {
   .automation-toolbar { top: 4.35rem; }
 }
 @media (max-width: 750px) {

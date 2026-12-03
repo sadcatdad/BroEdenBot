@@ -16,9 +16,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.reminder_service import ReminderService
-from utils.settings import settings_database_path
-from utils.sqlite import configure_connection, configure_sync_connection
+from utils.reminder_service import ReminderService  # noqa: E402 - direct script execution needs the project root above
+from utils.settings import settings_database_path  # noqa: E402 - direct script execution needs the project root above
+from utils.sqlite import configure_connection, configure_sync_connection  # noqa: E402 - direct script execution needs the project root above
 
 
 def parse_args() -> argparse.Namespace:

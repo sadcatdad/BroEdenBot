@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 from contextlib import suppress
 import logging
 import os
@@ -10,9 +9,9 @@ from typing import Optional, Set
 import aiosqlite
 import discord
 from discord import app_commands
-from discord.ext import commands
+from utils.bot import DatabaseBot
 
-from config import COLOR, TOKEN
+from config import TOKEN
 from utils.ai_kb import initialize_ai_kb_schema_async
 from utils.ai_service import initialize_ai_usage_schema
 from utils.live_knowledge import initialize_live_knowledge_schema
@@ -127,7 +126,7 @@ class BroEdenCommandTree(app_commands.CommandTree):
             logger.exception("Could not deliver application-command error")
 
 
-class BotClient(commands.Bot):
+class BotClient(DatabaseBot):
     def __init__(self):
         super().__init__(
             command_prefix="!",
@@ -140,7 +139,6 @@ class BotClient(commands.Bot):
                 replied_user=False,
             ),
         )
-        self.db = None
         self._ready_logged = False
         self.failed_extensions: dict[str, str] = {}
         self._settings_task = None
@@ -206,7 +204,7 @@ class BotClient(commands.Bot):
         await refresh_runtime_settings()
         logger.info("Runtime settings loaded; background refresh keeps Discord handlers off SQLite")
         await asyncio.to_thread(initialize_visual_studio_schema)
-        self.db = BufferedSQLiteConnection(
+        self._database = BufferedSQLiteConnection(
             await aiosqlite.connect(settings_database_path())
         )
         self.db.row_factory = aiosqlite.Row
@@ -232,24 +230,11 @@ class BotClient(commands.Bot):
         try:
             await super().close()
         finally:
-            if self.db is not None:
+            if self._database is not None:
                 await self.db.close()
-                self.db = None
+                self._database = None
             clear_runtime_settings()
 
-    def get_embed(self):
-        embed = discord.Embed(color=COLOR)
-        if self.user:
-            embed.set_footer(
-                text=f"{self.user.name} • Bro Eden",
-                icon_url=self.user.display_avatar.url,
-            )
-        embed.set_image(url="attachment://bar.gif")
-        file = discord.File(PROJECT_ROOT / "bar.gif", filename="bar.gif")
-        return embed, file
-
-    def get_time(self):
-        return datetime.datetime.now(datetime.timezone.utc)
 
 if __name__ == "__main__":
     bot = BotClient()

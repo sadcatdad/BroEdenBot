@@ -55,15 +55,15 @@ class DashboardUrlMigrationTests(unittest.TestCase):
     def test_unrelated_hosts_are_not_redirected(self):
         response = self.client.get(
             "/login",
-            headers={"host": "service.up.railway.app"},
+            headers={"host": "unrelated.example"},
             follow_redirects=False,
         )
 
         self.assertEqual(response.status_code, 200)
 
-    def test_railway_start_trusts_platform_forwarded_scheme(self):
+    def test_container_start_uses_tunnel_forwarded_scheme(self):
         script = (
-            Path(__file__).resolve().parents[1] / "scripts/railway_start.sh"
+            Path(__file__).resolve().parents[1] / "scripts/container_start.sh"
         ).read_text()
 
         self.assertIn("--proxy-headers", script)

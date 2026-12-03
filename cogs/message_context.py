@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import asyncio
 import datetime as dt
 import hashlib
@@ -22,6 +23,7 @@ from discord.ext import commands, tasks
 from google import genai
 from google.genai import types
 
+from utils.bot import interaction_guild, interaction_guild_id
 from utils.ai_service import (
     AI_BUDGET_MESSAGE,
     check_ai_cooldown,
@@ -412,10 +414,10 @@ class MessageContext(commands.Cog):
             get_csv_ids_setting("MESSAGE_CONTEXT_ALLOWED_ROLE_IDS")
         )
         owner_user_ids = set(get_csv_ids_setting("BOT_OWNER_USER_IDS"))
-        member = member if member is not None else interaction.user
+        subject = member if member is not None else interaction.user
         role_ids = (
-            (role.id for role in member.roles)
-            if isinstance(member, discord.Member)
+            (role.id for role in subject.roles)
+            if isinstance(subject, discord.Member)
             else ()
         )
         return has_message_context_access(
@@ -451,6 +453,8 @@ class MessageContext(commands.Cog):
         member_permissions = destination.permissions_for(member)
         if not (member_permissions.view_channel and member_permissions.send_messages):
             raise ValueError("You need View Channel and Send Messages in the destination channel.")
+        if self.bot.user is None:
+            raise ValueError("The bot is reconnecting. Try again shortly.")
         bot_member = await guild.fetch_member(self.bot.user.id)
         bot_permissions = destination.permissions_for(bot_member)
         if not (
@@ -502,7 +506,7 @@ class MessageContext(commands.Cog):
         files: Optional[list[discord.File]] = None,
         fallback_embeds: Optional[list[discord.Embed]] = None,
     ) -> None:
-        payload = {"embeds": embed} if isinstance(embed, list) else {"embed": embed}
+        payload: dict[str, Any] = {"embeds": embed} if isinstance(embed, list) else {"embed": embed}
         if files:
             payload["files"] = files
         try:
@@ -612,7 +616,7 @@ class MessageContext(commands.Cog):
     def _channel_metadata(message: discord.Message) -> tuple:
         channel = message.channel
         is_thread = isinstance(channel, discord.Thread)
-        parent = channel.parent if is_thread else None
+        parent = channel.parent if isinstance(channel, discord.Thread) else None
         return (
             str(channel.id),
             getattr(channel, "name", None),
@@ -633,7 +637,7 @@ class MessageContext(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
         await self._observe_command_response(message)
-        if self.db is None or not self._tracks_message(message):
+        if self.db is None or message.guild is None or not self._tracks_message(message):
             return
         raw_content = message.content or ""
         if raw_content:
@@ -708,11 +712,11 @@ class MessageContext(commands.Cog):
                     and channel is not None and self._tracks_channel(channel)
                     and not (self._channel_ids(channel) & self._query_excluded_channel_ids()))
 
-    async def _record_command(self, *, guild: object, channel: object, user: object,
+    async def _record_command(self, *, guild: Any, channel: Any, user: Any,
                               application_id: object, interaction_id: object,
                               name: str, timestamp: str, source: str,
                               confidence: str, message_id: object = None) -> None:
-        if not self._tracks_command_channel(guild, channel) or getattr(user, "bot", False):
+        if self.db is None or not self._tracks_command_channel(guild, channel) or getattr(user, "bot", False):
             return
         member = guild.get_member(user.id) if hasattr(guild, "get_member") else None
         if member is None and isinstance(user, discord.Member):
@@ -812,6 +816,7 @@ class MessageContext(commands.Cog):
         await self._observe_command_response(after)
         if (
             self.db is None
+            or after.guild is None
             or not self.track_edits
             or not self._tracks_message(after)
         ):
@@ -907,7 +912,7 @@ class MessageContext(commands.Cog):
             return []
         cursor = await self.db.execute(sql, parameters)
         try:
-            return await cursor.fetchall()
+            return list(await cursor.fetchall())
         finally:
             await cursor.close()
 
@@ -1124,7 +1129,7 @@ class MessageContext(commands.Cog):
             if isinstance(channel, discord.Thread):
                 if channel.is_private() or channel.parent is None:
                     continue
-                parent = channel.parent
+                parent: discord.abc.GuildChannel = channel.parent
             elif isinstance(channel, (discord.TextChannel, discord.ForumChannel, discord.VoiceChannel, discord.StageChannel)):
                 parent = channel
             else:
@@ -1178,10 +1183,10 @@ class MessageContext(commands.Cog):
             return {}
         stride = max(1, len(rows) // 80)
         anchors = rows[::stride][:80]
-        result = {}
+        result: dict[str, list] = {}
         for offset in range(0, len(anchors), 40):
             batch = anchors[offset:offset + 40]
-            parameters = []
+            parameters: list[str] = []
             for row in batch:
                 stamp = dt.datetime.fromisoformat(row["timestamp"])
                 parameters.extend((row["message_id"], row["channel_id"],
@@ -1286,7 +1291,7 @@ class MessageContext(commands.Cog):
         response = await self.client.aio.models.generate_content(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(**config),
+            config=types.GenerateContentConfig.model_validate(config),
         )
         if not response.text or not response.text.strip():
             raise RuntimeError("Gemini returned no usable response.")
@@ -1528,7 +1533,7 @@ final Source coverage section. Do not overclaim.
                 return evidence
 
             pending = [(i, key, chunk) for i, (key, chunk) in enumerate(zip(keys, chunks), 1)]
-            batches = []
+            batches: list[Optional[dict[str, set[str]]]] = []
             # Prove one uncached request works before fanning out. A shared SDK,
             # schema, auth or model failure must not generate a row per chunk.
             probe = next((item for item in pending if item[1] not in cached), None)
@@ -2092,7 +2097,7 @@ Return a single JSON object that matches the required schema exactly.
         if not await self._check_post_to(interaction, post_to):
             return
         rows = await self._search_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             query,
             channel_id=channel.id if channel else None,
             user_id=user.id if user else None,
@@ -2236,7 +2241,7 @@ Return a single JSON object that matches the required schema exactly.
         if not await self._check_post_to(interaction, post_to):
             return
         rows = await self._range_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             channel_id=channel.id if channel else None,
             user_id=user.id if user else None,
             after=after_value,
@@ -2323,11 +2328,11 @@ Return a single JSON object that matches the required schema exactly.
             return
         before_value = utcnow_iso()
         rows, total_matching = await self._evaluation_rows(
-            interaction.guild_id, user_id=user.id, after=after_value, before=before_value,
+            interaction_guild_id(interaction), user_id=user.id, after=after_value, before=before_value,
             channel_id=channel.id if channel else None, max_messages=max_messages,
-            source_ids=self._community_channel_ids(interaction.guild, user),
+            source_ids=self._community_channel_ids(interaction_guild(interaction), user),
         )
-        nearby = await self._evaluation_nearby(interaction.guild_id, rows, after=after_value, before=before_value)
+        nearby = await self._evaluation_nearby(interaction_guild_id(interaction), rows, after=after_value, before=before_value)
         await self._send_contribution_report(
             interaction, rows, nearby=nearby, title=f"Community Evaluation: {user.display_name}",
             after=after_value, before=before_value, total_matching=total_matching, post_to=post_to,
@@ -2370,7 +2375,7 @@ Return a single JSON object that matches the required schema exactly.
         if not await self._check_post_to(interaction, post_to):
             return
         rows = await self._range_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             channel_id=channel.id,
             after=after_value,
             topic=topic,
@@ -2384,7 +2389,7 @@ Return a single JSON object that matches the required schema exactly.
             total_matching = len(rows)
         else:
             total_matching = await self._count_rows(
-                interaction.guild_id,
+                interaction_guild_id(interaction),
                 channel_id=channel.id,
                 after=after_value,
                 include_bots=include_bots,

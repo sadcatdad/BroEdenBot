@@ -45,7 +45,7 @@ deployment constraints.
 | `stats_error` | Stats Error Card | tracked stats fallback | `render_error_result` | 1600x900 | 16:9 | None | Bounded error text; one PNG | Low |
 | `queue_next` | Queue Up Next Banner | `/queue dashboard` and controls | `cogs/queue.py:create_banner` | 1024x258 | 512:129 | `assets/up_next.png`, avatar at 667,45 (167x167) | One member; one optimized PNG | Medium |
 
-Bundled `assets/votenow.png`, `assets/results.png`, and `bar.gif` are static
+Bundled `assets/votenow.png` and `assets/results.png` are static
 Discord attachments rather than runtime-generated PNGs. They are not renderer
 templates. They remain preserved and may be imported into the Asset Library.
 

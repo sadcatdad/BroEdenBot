@@ -43,7 +43,7 @@
             <td>{{ item.display_name|default("—", true) }}</td>
             <td>${{ "%.2f"|format(item.amount) }}</td>
             <td>{{ item.note|default("—", true) }}</td>
-            <td>{{ item.created_at|default("—", true) }}</td>
+            <td>{{ item.created_at|friendly_datetime("—") }}</td>
           </tr>
         {% endfor %}
         </tbody>

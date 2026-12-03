@@ -92,7 +92,7 @@ class VisualAssetDiscordStorage(commands.Cog):
                     queued,
                 )
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.storage_worker.cancel()
         self.refresh_storage_links.cancel()
 
@@ -203,9 +203,7 @@ class VisualAssetDiscordStorage(commands.Cog):
                     previous_message = await previous_thread.fetch_message(
                         previous_message_id
                     )
-                    await previous_message.delete(
-                        reason="Visual Content Studio asset moved to configured storage"
-                    )
+                    await previous_message.delete()
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                     logger.warning(
                         "Stored replacement for visual asset %s but could not remove old Discord message %s.",
@@ -229,7 +227,7 @@ class VisualAssetDiscordStorage(commands.Cog):
         await self._open_thread(thread)
         try:
             message = await thread.fetch_message(message_id)
-            await message.delete(reason="Visual Content Studio asset permanently deleted")
+            await message.delete()
         except discord.NotFound:
             pass
         await asyncio.to_thread(complete_delete_job, int(job["id"]))
@@ -260,11 +258,11 @@ class VisualAssetDiscordStorage(commands.Cog):
             )
             return
 
-        data = await asyncio.to_thread(
+        source = await asyncio.to_thread(
             brofile_media_path,
             str(media["storage_key"]),
         )
-        data = await asyncio.to_thread(data.read_bytes)
+        data = await asyncio.to_thread(source.read_bytes)
         filename = "bro-eden-brofile-{}-{}.png".format(
             int(media["id"]),
             str(media["media_type"]),
@@ -321,9 +319,7 @@ class VisualAssetDiscordStorage(commands.Cog):
                     previous_message = await previous_thread.fetch_message(
                         previous_message_id
                     )
-                    await previous_message.delete(
-                        reason="BROfile image moved to configured storage"
-                    )
+                    await previous_message.delete()
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                     logger.warning(
                         "Stored replacement for BROfile media %s but could not remove old Discord message %s.",
@@ -347,7 +343,7 @@ class VisualAssetDiscordStorage(commands.Cog):
         await self._open_thread(thread)
         try:
             message = await thread.fetch_message(message_id)
-            await message.delete(reason="BROfile image permanently deleted")
+            await message.delete()
         except discord.NotFound:
             pass
         await asyncio.to_thread(

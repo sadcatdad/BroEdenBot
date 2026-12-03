@@ -8,8 +8,8 @@
   {% if can('reminders.view') %}<a class="button secondary" href="{{ url_for('reminders_page') }}">View reminders</a>{% endif %}
 </div>
 <p class="muted">Only predefined service operations are available. There is no terminal, deploy, pull, or arbitrary command input.</p>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card-grid">
   {% for service in services %}
@@ -66,7 +66,7 @@
     <h2>Database status</h2>
     <p class="path">{{ databases.shared.path }}</p>
     <p class="muted">Size: {{ databases.shared.size }} · bot_settings: {{ "present" if databases.shared.bot_settings_exists else "missing" }}</p>
-    {% if databases.shared.error %}<div class="alert error">{{ databases.shared.error }}</div>{% endif %}
+    {% if databases.shared.error %}<div class="alert error" role="alert">{{ databases.shared.error }}</div>{% endif %}
     <div class="status-list">
       {% for table, count in databases.shared.tables.items() %}
       <div><code>{{ table }}</code><strong>{{ count }}</strong></div>
@@ -80,7 +80,7 @@
     <h2>Bank database</h2>
     <p class="path">{{ databases.bank.path }}</p>
     <p class="muted">Size: {{ databases.bank.size }}</p>
-    {% if databases.bank.error %}<div class="alert error">{{ databases.bank.error }}</div>{% endif %}
+    {% if databases.bank.error %}<div class="alert error" role="alert">{{ databases.bank.error }}</div>{% endif %}
     <div class="status-list">
       {% for table, count in databases.bank.tables.items() %}
       <div><code>{{ table }}</code><strong>{{ count }}</strong></div>
@@ -95,7 +95,7 @@
   <p class="eyebrow">Staff AI</p>
   <h2>Message Context</h2>
   <p class="path">{{ message_context.database.path }}</p>
-  {% if message_context.error %}<div class="alert error">{{ message_context.error }}</div>{% endif %}
+  {% if message_context.error %}<div class="alert error" role="alert">{{ message_context.error }}</div>{% endif %}
   {% if not message_context.database.exists %}
   <p class="muted">Database file not found yet.</p>
   {% elif not message_context.tables_found %}
@@ -104,12 +104,12 @@
   <div class="status-list">
     <div><span>Tracking enabled</span><strong class="{{ 'good' if message_context.enabled else 'warning-text' }}">{{ "Yes" if message_context.enabled else "No" }}</strong></div>
     <div><span>Total stored messages</span><strong>{{ "{:,}".format(message_context.total_messages) }}</strong></div>
-    <div><span>Newest message</span><strong>{{ message_context.newest or "None" }}</strong></div>
-    <div><span>Oldest message</span><strong>{{ message_context.oldest or "None" }}</strong></div>
+    <div><span>Newest message</span><strong>{{ message_context.newest|friendly_datetime("None") }}</strong></div>
+    <div><span>Oldest message</span><strong>{{ message_context.oldest|friendly_datetime("None") }}</strong></div>
     <div><span>Last 24h</span><strong>{{ "{:,}".format(message_context.last_24h) }}</strong></div>
     <div><span>Last 7d</span><strong>{{ "{:,}".format(message_context.last_7d) }}</strong></div>
   </div>
-  <p class="label" style="margin-top: 1rem;">Top 5 channels (7d)</p>
+  <p class="label section-gap">Top 5 channels (7d)</p>
   <div class="status-list">
     {% for item in message_context.top_channels_7d %}
     <div><span>#{{ item.channel }}</span><strong>{{ "{:,}".format(item.total) }}</strong></div>
@@ -118,11 +118,11 @@
     {% endfor %}
   </div>
   {% if message_context.last_error %}
-  <p class="label" style="margin-top: 1rem;">Last /context error</p>
-  <p class="muted">{{ message_context.last_error.created_at }} · {{ message_context.last_error.source_command }}</p>
+  <p class="label section-gap">Last /context error</p>
+  <p class="muted">{{ message_context.last_error.created_at|friendly_datetime("—") }} · {{ message_context.last_error.source_command }}</p>
   <pre class="log-output compact">{{ message_context.last_error.error_message }}</pre>
   {% else %}
-  <p class="muted" style="margin-top: 1rem;">No recent /context errors logged.</p>
+  <p class="muted section-gap">No recent /context errors logged.</p>
   {% endif %}
   {% endif %}
 </section>

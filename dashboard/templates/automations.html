@@ -17,8 +17,8 @@
       <div><h1 id="automation-list-title" tabindex="-1">Automations</h1></div>
       {% if automation_manage %}
       <div class="auto-row">
-        {% if gemini_available %}<button class="button secondary" id="automation-gemini" type="button">Draft with Gemini</button>{% endif %}
-        <button class="button" id="automation-new" type="button">New rule</button>
+        {% if gemini_available %}<button class="button secondary" id="automation-gemini" type="button" disabled>Draft with Gemini</button>{% endif %}
+        <button class="button" id="automation-new" type="button" disabled>New rule</button>
       </div>
       {% endif %}
     </div>
@@ -32,7 +32,7 @@
         <label class="auto-check"><input type="checkbox" id="automation-archived"> Show archived rules</label>
         <button class="button secondary" id="automation-refresh" type="button">Refresh</button>
       </div>
-      <ul id="automation-rules" class="automation-rule-list" aria-label="Automation rules"></ul>
+      <ul id="automation-rules" class="automation-rule-list" aria-label="Automation rules" aria-busy="true"><li class="loading-placeholder">Loading rules…</li></ul>
     </div>
   </section>
 

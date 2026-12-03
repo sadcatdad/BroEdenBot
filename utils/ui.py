@@ -21,7 +21,7 @@ def branded_embed(
     title: str,
     description: Optional[str] = None,
     *,
-    color: int = COLOR,
+    color: int | discord.Colour = COLOR,
     timestamp: bool = False,
     footer: str = FOOTER_TEXT,
 ) -> discord.Embed:

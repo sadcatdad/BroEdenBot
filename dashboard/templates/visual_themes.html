@@ -2,8 +2,8 @@
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">Shared visual identity</p><h1>Themes</h1></div>{% if can('visual.manage') %}<a class="button" href="{{ url_for('visual_theme_new') }}">Create theme</a>{% endif %}</div>
 {% include "_visual_nav.html" %}
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 <div class="toolbar"><a class="button secondary small" href="{{ url_for('visual_themes') }}">Active</a><a class="button secondary small" href="{{ url_for('visual_themes') }}?archived=true">Include archived</a></div>
 <section class="visual-theme-grid">
   {% for theme in themes %}

@@ -124,3 +124,9 @@ def configure_sync_connection(
     if readonly:
         connection.execute("PRAGMA query_only = ON")
     return connection
+
+
+def inserted_row_id(row_id: int | None) -> int:
+    if row_id is None:
+        raise sqlite3.DatabaseError("The insert did not return a row ID.")
+    return row_id

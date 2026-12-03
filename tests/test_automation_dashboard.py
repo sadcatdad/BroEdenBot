@@ -181,3 +181,20 @@ def test_oauth_roles_are_rechecked_on_every_automation_request(garden, monkeypat
     response = client.get("/api/automations")
     assert response.status_code == 403
     assert "current Discord roles" in response.json()["detail"]
+
+
+def test_malformed_discord_search_result_shows_recovery_message(garden, monkeypatch):
+    from dashboard import automations_routes
+
+    client, _ = garden
+    headers = login(client)
+    monkeypatch.setattr(automations_routes, "search_members", AsyncMock(return_value=[{"user": None}]))
+    response = client.post("/api/automations/members", headers=headers, json={"query": "Fern"})
+    assert response.status_code == 503
+    assert "enter a user ID" in response.json()["detail"]
+
+
+def test_event_action_path_rejects_id_outside_sqlite_range(garden):
+    client, _ = garden
+    login(client)
+    assert client.get(f"/events/actions/{2**63}").status_code == 422

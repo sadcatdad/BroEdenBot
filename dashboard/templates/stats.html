@@ -8,8 +8,8 @@
 </div>
 {% include "_analytics_nav.html" %}
 <p class="muted">Refreshes are queued for the live Discord bot process. Archiving disables future automatic refreshes without deleting Discord messages.</p>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 {% if stats %}
 <section class="card">
@@ -26,7 +26,7 @@
         <td>{{ stat.role_ids|join(", ") if stat.role_ids else "—" }}</td>
         <td>{{ stat.member_count }}</td>
         <td>{{ stat.channel_id or "—" }}<br><small class="muted">{{ stat.message_id or "—" }}</small></td>
-        <td>{{ stat.updated_at or "—" }}</td>
+        <td>{{ stat.updated_at|friendly_datetime("—") }}</td>
         <td><span class="badge status-{{ stat.display_status }}">{{ stat.display_status }}</span></td>
         <td>
           <div class="table-actions">

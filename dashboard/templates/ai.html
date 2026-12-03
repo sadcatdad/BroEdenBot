@@ -8,7 +8,7 @@
   <a class="button" href="{{ url_for('ai_kb_page') }}">Connected Sources</a>
 </div>
 
-{% if ai.error %}<div class="alert error">{{ ai.error }}</div>{% endif %}
+{% if ai.error %}<div class="alert error" role="alert">{{ ai.error }}</div>{% endif %}
 
 <section class="card-grid three">
   <article class="card">
@@ -93,7 +93,7 @@
             {% endfor %}
           </td>
           <td>{{ row.user_id or "unknown" }}</td>
-          <td>{{ row.feedback_at or row.created_at }}</td>
+          <td>{{ (row.feedback_at or row.created_at)|friendly_datetime("—") }}</td>
         </tr>
         {% else %}
         <tr><td colspan="6" class="muted">No /ask feedback has been recorded yet.</td></tr>
@@ -129,12 +129,12 @@
     <h2>Last Results</h2>
     <div class="status-list">
       <div><span>Usage table</span><strong>{{ "present" if ai.tables_found else "empty or missing" }}</strong></div>
-      <div><span>Last successful request</span><strong>{{ ai.last_success_at or "None recorded" }}</strong></div>
+      <div><span>Last successful request</span><strong>{{ ai.last_success_at|friendly_datetime("None recorded") }}</strong></div>
       <div>
         <span>Last AI error</span>
         <strong>
           {% if ai.last_error %}
-            {{ ai.last_error.created_at }} · {{ ai.last_error.error_message }}
+            {{ ai.last_error.created_at|friendly_datetime("—") }} · {{ ai.last_error.error_message }}
           {% else %}
             None recorded
           {% endif %}
@@ -189,7 +189,7 @@
       <tbody>
         {% for row in ai.recent_logs %}
         <tr>
-          <td>{{ row.created_at }}</td>
+          <td>{{ row.created_at|friendly_datetime("—") }}</td>
           <td>{{ row.source_command or "unknown" }}</td>
           <td>{{ row.task_type or "unknown" }}</td>
           <td>{{ row.user_id or "unknown" }}</td>
@@ -232,10 +232,10 @@
     <h2>Recent Failures & Budget Blocks</h2>
     <div class="status-list">
       {% for row in ai.recent_failures %}
-      <div><span>{{ row.created_at }} · {{ row.source_command or "unknown" }}</span><strong>{{ row.error_message or "failed" }}</strong></div>
+      <div><span>{{ row.created_at|friendly_datetime("—") }} · {{ row.source_command or "unknown" }}</span><strong>{{ row.error_message or "failed" }}</strong></div>
       {% endfor %}
       {% for row in ai.recent_budget_blocks %}
-      <div><span>{{ row.created_at }} · {{ row.source_command or "unknown" }}</span><strong>budget blocked</strong></div>
+      <div><span>{{ row.created_at|friendly_datetime("—") }} · {{ row.source_command or "unknown" }}</span><strong>budget blocked</strong></div>
       {% endfor %}
       {% if not ai.recent_failures and not ai.recent_budget_blocks %}
       <p class="muted">No recent failures or budget blocks.</p>

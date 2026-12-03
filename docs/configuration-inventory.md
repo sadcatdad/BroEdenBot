@@ -90,7 +90,7 @@ links from the source message.
 | Key | Type | Default | Dashboard |
 |---|---|---|---|
 | `VISUAL_ASSET_STORAGE_THREAD_ID` | `csv_ids` | blank | single forum-post/thread ID on Visual Content Studio |
-| `BROFILE_ASSET_STORAGE_THREAD_ID` | `csv_ids` | blank | single forum-post/thread ID on BROfile Management |
+| `BROFILE_ASSET_STORAGE_THREAD_ID` | `csv_ids` | blank | single forum-post/thread ID on Brofile Management |
 
 Set this to an existing private forum post/thread, not its parent forum
 channel. With `visual` in `ENABLED_MODULES`, the live bot backfills active

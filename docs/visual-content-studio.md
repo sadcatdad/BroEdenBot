@@ -233,7 +233,7 @@ cp data.db /tmp/broeden-visual-migration.db
   --validate-only
 ```
 
-Production uses the normal `./deploy.sh` workflow. Before restarting, confirm:
+Production uses the self-hosted `bebotdeploy` workflow. Before restarting, confirm:
 
 - the dashboard service user can write `VISUAL_ASSET_DIR`;
 - the bot service can read it;
@@ -260,7 +260,7 @@ Do not drop Studio tables during an ordinary rollback.
   thread ID. It is editable under **Features → Visual Content Studio**. Do not
   use a forum channel ID; paste the post/thread ID itself.
 - `VISUAL_RENDER_CONCURRENCY`: concurrent centralized ranked/roster renders,
-  bounded from 1 to 4; default `2` for Raspberry Pi stability.
+  bounded from 1 to 4; default `2`.
 - `STATS_IMAGE_TARGET_BYTES`: existing per-PNG Discord target, default 8 MB.
 
 ## Known limits

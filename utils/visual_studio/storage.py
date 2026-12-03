@@ -28,6 +28,7 @@ from .repository import (
     invalidate_visual_cache,
     utcnow,
 )
+from utils.sqlite import inserted_row_id
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -379,7 +380,7 @@ def save_asset(
                     """,
                     (clean_name, asset_type, storage_key, inspection["filename"], "image/png", normalized.width, normalized.height, "{:.4f}:1".format(normalized.width / normalized.height), normalized_path.stat().st_size, inspection["checksum"], actor, now, now, json.dumps(metadata, sort_keys=True)),
                 )
-                asset_id = int(cursor.lastrowid)
+                asset_id = inserted_row_id(cursor.lastrowid)
                 action = "asset_uploaded"
             else:
                 existing = connection.execute("SELECT * FROM visual_assets WHERE id=?", (replace_asset_id,)).fetchone()

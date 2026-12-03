@@ -476,7 +476,11 @@ class AutomationCog(commands.Cog, name=COG_NAME):
             await interaction.followup.send(str(exc), ephemeral=True)
             return
         trigger = row.rule.trigger.type
-        actor = actor or interaction.user
+        if actor is None:
+            if not isinstance(interaction.user, discord.Member):
+                await interaction.followup.send("Select a current server member to simulate.", ephemeral=True)
+                return
+            actor = interaction.user
         if row.rule.trigger.command and message is None:
             message = row.rule.trigger.command.name + (f" <@{subject.id}>" if subject else "")
         role_ids = {str(changed_role.id)} if changed_role else set()

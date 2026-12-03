@@ -4,8 +4,8 @@
   <div><p class="eyebrow">Operations</p><h1>Reminders</h1></div>
   {% if can('operations.view') %}<a class="button secondary" href="{{ url_for('operations_page') }}">Back to operations</a>{% endif %}
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card-grid">
   <article class="card"><p class="label">Upcoming</p><p class="metric">{{ overview.upcoming }}</p></article>
@@ -41,7 +41,7 @@
         <td><a href="{{ url_for('reminders_detail', reminder_id=item.id) }}">{{ item.title }}</a></td>
         <td>{{ item.reminder_type|title }}{% if item.recurrence_type != 'none' %} · {{ item.recurrence_type }}{% endif %}</td>
         <td><code>{{ item.creator_user_id }}</code></td>
-        <td>{{ item.scheduled_at_utc }}</td>
+        <td>{{ item.scheduled_at_utc|friendly_datetime("—") }}</td>
         <td><code>{{ item.destination_channel_id or 'DM' }}</code></td>
         <td>{{ item.subscriber_count }}</td>
         <td>{{ item.sent_deliveries }} sent · {{ item.failed_deliveries }} failed</td>

@@ -109,7 +109,7 @@ def _parse_local_datetime(value: str, label: str) -> datetime:
 
 
 def eligible_event_channels(channels: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    result = {"stage": [], "voice": []}
+    result: dict[str, list[dict[str, Any]]] = {"stage": [], "voice": []}
     for channel in channels:
         channel_type = str(channel.get("type") or "").casefold()
         if channel.get("archived") or channel.get("is_thread"):

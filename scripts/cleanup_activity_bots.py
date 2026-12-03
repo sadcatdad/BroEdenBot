@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.exclusions import (
+from utils.exclusions import (  # noqa: E402 - direct script execution needs the project root above
     env_csv_ids,
     fetch_role_member_ids,
     load_excluded_user_cache,

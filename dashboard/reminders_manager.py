@@ -10,7 +10,7 @@ from typing import Any, Iterator, Optional
 
 from dashboard.db import find_database_path
 from utils.reminder_service import initialize_schema_sync
-from utils.sqlite import configure_sync_connection
+from utils.sqlite import configure_sync_connection, inserted_row_id
 
 
 VALID_TYPES = {"", "personal", "event"}
@@ -228,6 +228,6 @@ def queue_reminder_action(
                 datetime.now(timezone.utc).isoformat(),
             ),
         )
-        action_id = int(cursor.lastrowid)
+        action_id = inserted_row_id(cursor.lastrowid)
         connection.commit()
         return action_id

@@ -3,7 +3,7 @@
 <div class="page-heading">
   <div>
     <p class="eyebrow">Reusable Discord messages</p>
-    <h1>Embed/Message Editor</h1>
+    <h1>Message Studio</h1>
     <p class="muted">{{ 'Create and manage' if can('message_studio.manage') else 'Browse' }} message and embed designs that bot features can send.</p>
   </div>
   {% if can('message_studio.manage') %}
@@ -16,8 +16,8 @@
   </details>
   {% endif %}
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 <section class="card">
   <form class="embed-table-tools" method="get" action="{{ url_for('embed_templates') }}">
     <label>
@@ -45,7 +45,7 @@
         <tr>
           <td><a class="embed-name-link" href="{{ url_for('embed_edit', template_id=embed.id) }}">{{ embed.name }}</a></td>
           <td><span class="badge">{{ embed.asset_type|title }}</span></td>
-          <td>{{ embed.updated_at.replace('T', ' ')[:19] }} UTC</td>
+          <td>{{ embed.updated_at|friendly_datetime }}</td>
           <td>
             <div class="embed-feature-actions">
               <div>{% if embed.features %}{% for feature in embed.features %}<span class="badge">{{ feature }}</span>{% endfor %}{% else %}<span class="muted">Not in use</span>{% endif %}</div>
@@ -63,7 +63,7 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state">{% if query %}No assets match “{{ query }}”.{% else %}No embeds or messages have been created yet.{% endif %}</div>
+  <div class="empty-state">{% if query %}No assets match “{{ query }}”.{% else %}No embeds or messages have been created yet.{% if can('message_studio.manage') %} Choose Create to add the first one.{% endif %}{% endif %}</div>
   {% endif %}
 </section>
 {% endblock %}

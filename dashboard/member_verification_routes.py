@@ -140,7 +140,7 @@ def install_member_verification_routes(app, templates, context):
     @app.post(path, name="member_verification_save")
     async def save(request: Request):
         async with request.form(max_files=0, max_fields=200) as form:
-            if not csrf_is_valid(request, form.get("csrf") or ""):
+            if not csrf_is_valid(request, str(form.get("csrf") or "")):
                 raise HTTPException(400, "Invalid CSRF token.")
             revision = form.get("revision", "")
             if not isinstance(revision, str) or not revision.isdecimal() or len(revision) > 16:

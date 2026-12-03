@@ -15,6 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from utils.bot import DatabaseBot
 from config import COLOR
 from utils.reminder_service import (
     DEFAULT_EVENT_OFFSETS,
@@ -288,7 +289,7 @@ def parse_recurrence(
 
 def channel_url(row: dict[str, Any]) -> Optional[str]:
     channel_id = row.get("destination_channel_id") or row.get("reminder_channel_id")
-    if not str(channel_id or "").isdigit():
+    if channel_id is None or not str(channel_id).isdigit():
         return None
     return f"https://discord.com/channels/{row['guild_id']}/{channel_id}"
 
@@ -301,11 +302,12 @@ def is_sendable_channel(channel: Any) -> bool:
     return hasattr(channel, "send") and hasattr(channel, "permissions_for")
 
 
-def send_permission_error(bot: commands.Bot, channel: Any) -> Optional[str]:
+def send_permission_error(bot: DatabaseBot, channel: Any) -> Optional[str]:
     guild = getattr(channel, "guild", None)
     member = getattr(guild, "me", None)
-    if member is None and guild is not None and getattr(bot, "user", None) is not None:
-        member = guild.get_member(bot.user.id)
+    bot_user = getattr(bot, "user", None)
+    if member is None and guild is not None and bot_user is not None:
+        member = guild.get_member(bot_user.id)
     if member is None or not hasattr(channel, "permissions_for"):
         return None
     permissions = channel.permissions_for(member)
@@ -326,11 +328,11 @@ class PersonalReminderModal(discord.ui.Modal):
     def __init__(self, cog: "ReminderCog", destination: Any = None, target: Any = None) -> None:
         super().__init__(title="Create a personal reminder", timeout=300)
         self.cog, self.destination, self.target = cog, destination, target
-        self.reminder_title = discord.ui.TextInput(label="Reminder", placeholder="Submit the event plan", max_length=100)
-        self.details = discord.ui.TextInput(label="Details (optional)", required=False, style=discord.TextStyle.paragraph, max_length=MAX_REMINDER_MESSAGE_LENGTH)
-        self.when = discord.ui.TextInput(label="When", placeholder="tomorrow at 9am", max_length=100)
-        self.recurrence = discord.ui.TextInput(label="Recurrence (optional)", placeholder="weekly for 10 or monthly until 2035-12-01", required=False, max_length=100)
-        self.repeat_count = discord.ui.TextInput(label="Occurrences (optional, max 60)", placeholder="Leave blank for the rolling limit", required=False, max_length=2)
+        self.reminder_title: discord.ui.TextInput["PersonalReminderModal"] = discord.ui.TextInput(label="Reminder", placeholder="Submit the event plan", max_length=100)
+        self.details: discord.ui.TextInput["PersonalReminderModal"] = discord.ui.TextInput(label="Details (optional)", required=False, style=discord.TextStyle.paragraph, max_length=MAX_REMINDER_MESSAGE_LENGTH)
+        self.when: discord.ui.TextInput["PersonalReminderModal"] = discord.ui.TextInput(label="When", placeholder="tomorrow at 9am", max_length=100)
+        self.recurrence: discord.ui.TextInput["PersonalReminderModal"] = discord.ui.TextInput(label="Recurrence (optional)", placeholder="weekly for 10 or monthly until 2035-12-01", required=False, max_length=100)
+        self.repeat_count: discord.ui.TextInput["PersonalReminderModal"] = discord.ui.TextInput(label="Occurrences (optional, max 60)", placeholder="Leave blank for the rolling limit", required=False, max_length=2)
         for item in (self.reminder_title, self.details, self.when, self.recurrence, self.repeat_count):
             self.add_item(item)
 
@@ -351,11 +353,11 @@ class EventReminderModal(discord.ui.Modal):
     def __init__(self, cog: "ReminderCog", public_channel: Any, destination: Any, host: Any = None) -> None:
         super().__init__(title="Create an event reminder", timeout=300)
         self.cog, self.public_channel, self.destination, self.host = cog, public_channel, destination, host
-        self.event_name = discord.ui.TextInput(label="Event name", placeholder="Movie Night: Bottoms", max_length=100)
-        self.details = discord.ui.TextInput(label="Details (optional)", required=False, style=discord.TextStyle.paragraph, max_length=MAX_REMINDER_MESSAGE_LENGTH)
-        self.when = discord.ui.TextInput(label="When", placeholder="next Friday at 8pm", max_length=100)
-        self.timings = discord.ui.TextInput(label="Reminder timings", default="15m, start", placeholder="start, 15m, 1h, 1d", max_length=100)
-        self.recurrence = discord.ui.TextInput(label="Recurrence (optional)", placeholder="weekly for 10 or monthly until 2035-12-01", required=False, max_length=100)
+        self.event_name: discord.ui.TextInput["EventReminderModal"] = discord.ui.TextInput(label="Event name", placeholder="Movie Night: Bottoms", max_length=100)
+        self.details: discord.ui.TextInput["EventReminderModal"] = discord.ui.TextInput(label="Details (optional)", required=False, style=discord.TextStyle.paragraph, max_length=MAX_REMINDER_MESSAGE_LENGTH)
+        self.when: discord.ui.TextInput["EventReminderModal"] = discord.ui.TextInput(label="When", placeholder="next Friday at 8pm", max_length=100)
+        self.timings: discord.ui.TextInput["EventReminderModal"] = discord.ui.TextInput(label="Reminder timings", default="15m, start", placeholder="start, 15m, 1h, 1d", max_length=100)
+        self.recurrence: discord.ui.TextInput["EventReminderModal"] = discord.ui.TextInput(label="Recurrence (optional)", placeholder="weekly for 10 or monthly until 2035-12-01", required=False, max_length=100)
         for item in (self.event_name, self.details, self.when, self.timings, self.recurrence):
             self.add_item(item)
 
@@ -502,7 +504,7 @@ class CustomTimingModal(discord.ui.Modal):
     def __init__(self, cog: "ReminderCog", subscription_id: int) -> None:
         super().__init__(title="Custom reminder timing", timeout=300)
         self.cog, self.subscription_id = cog, subscription_id
-        self.timings = discord.ui.TextInput(
+        self.timings: discord.ui.TextInput["CustomTimingModal"] = discord.ui.TextInput(
             label="Timings",
             placeholder="30m, 2h, start",
             max_length=100,
@@ -655,10 +657,10 @@ class ReminderEditModal(discord.ui.Modal):
     def __init__(self, cog: "ReminderCog", reminder_id: int, row: dict[str, Any]) -> None:
         super().__init__(title="Edit reminder", timeout=300)
         self.cog, self.reminder_id = cog, reminder_id
-        self.reminder_title = discord.ui.TextInput(label="Title", default=row["title"], max_length=100)
-        self.details = discord.ui.TextInput(label="Details", default=row["description"][:4000], required=False, style=discord.TextStyle.paragraph, max_length=4000)
-        self.when = discord.ui.TextInput(label="When", default=discord_timestamp(row["scheduled_at_utc"], "f"), placeholder="Leave Discord timestamp unchanged or enter a new time", max_length=100)
-        self.timings = discord.ui.TextInput(label="Default timings", default=", ".join("start" if value == 0 else f"{value}m" for value in parse_offsets(row["default_offsets_json"])), required=row["reminder_type"] == "event", max_length=100)
+        self.reminder_title: discord.ui.TextInput["ReminderEditModal"] = discord.ui.TextInput(label="Title", default=row["title"], max_length=100)
+        self.details: discord.ui.TextInput["ReminderEditModal"] = discord.ui.TextInput(label="Details", default=row["description"][:4000], required=False, style=discord.TextStyle.paragraph, max_length=4000)
+        self.when: discord.ui.TextInput["ReminderEditModal"] = discord.ui.TextInput(label="When", default=discord_timestamp(row["scheduled_at_utc"], "f"), placeholder="Leave Discord timestamp unchanged or enter a new time", max_length=100)
+        self.timings: discord.ui.TextInput["ReminderEditModal"] = discord.ui.TextInput(label="Default timings", default=", ".join("start" if value == 0 else f"{value}m" for value in parse_offsets(row["default_offsets_json"])), required=row["reminder_type"] == "event", max_length=100)
         for item in (self.reminder_title, self.details, self.when, self.timings):
             self.add_item(item)
 
@@ -867,6 +869,9 @@ class OccurrenceSelect(discord.ui.Select):
         if isinstance(self.view, OccurrenceManageView):
             self.view.selected_id = int(self.values[0])
             row = await self.view.cog.service.fetch_one("SELECT * FROM reminder_occurrences WHERE id = ?", (self.view.selected_id,))
+            if row is None:
+                await interaction.response.send_message("That occurrence is no longer available.", ephemeral=True)
+                return
             await interaction.response.edit_message(embed=occurrence_embed(row), view=self.view)
 
 
@@ -874,8 +879,8 @@ class OccurrenceEditModal(discord.ui.Modal):
     def __init__(self, cog: "ReminderCog", occurrence_id: int, row: dict[str, Any], staff: bool) -> None:
         super().__init__(title="Reschedule occurrence", timeout=300)
         self.cog, self.occurrence_id, self.staff = cog, occurrence_id, staff
-        self.when = discord.ui.TextInput(label="New date/time", placeholder="next Friday at 8pm", max_length=100)
-        self.scope = discord.ui.TextInput(label="Apply to", default="one", placeholder="one, future, or all", max_length=10)
+        self.when: discord.ui.TextInput["OccurrenceEditModal"] = discord.ui.TextInput(label="New date/time", placeholder="next Friday at 8pm", max_length=100)
+        self.scope: discord.ui.TextInput["OccurrenceEditModal"] = discord.ui.TextInput(label="Apply to", default="one", placeholder="one, future, or all", max_length=10)
         self.add_item(self.when)
         self.add_item(self.scope)
 
@@ -1002,7 +1007,7 @@ class ReminderCog(commands.Cog):
     remind = app_commands.Group(name="remind", description="Create and manage reminders")
     legacy_reminder = app_commands.Group(name="reminder", description="Legacy reminder commands")
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: DatabaseBot) -> None:
         self.bot = bot
         self.service = ReminderService(bot.db)
         self._scheduler_lock: Optional[asyncio.Lock] = None
@@ -1185,7 +1190,7 @@ class ReminderCog(commands.Cog):
     async def send_private(self, interaction: discord.Interaction, content: Optional[str] = None, **kwargs: Any) -> None:
         kwargs.setdefault("allowed_mentions", SAFE_MENTIONS)
         if interaction.response.is_done():
-            await interaction.followup.send(content, ephemeral=True, **kwargs)
+            await interaction.followup.send(content or "", ephemeral=True, **kwargs)
         else:
             await interaction.response.send_message(content, ephemeral=True, **kwargs)
 
@@ -1421,7 +1426,7 @@ class ReminderCog(commands.Cog):
 
     async def publish_event_card(self, row: dict[str, Any]) -> bool:
         channel_id = row.get("public_channel_id") or row.get("destination_channel_id")
-        if not str(channel_id or "").isdigit():
+        if channel_id is None or not str(channel_id).isdigit():
             return False
         channel = self.bot.get_channel(int(channel_id))
         if channel is None:
@@ -1429,10 +1434,11 @@ class ReminderCog(commands.Cog):
                 channel = await self.bot.fetch_channel(int(channel_id))
             except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                 return False
-        if channel is None or not hasattr(channel, "send"):
+        send = getattr(channel, "send", None)
+        if send is None:
             return False
         try:
-            message = await channel.send(
+            message = await send(
                 embed=self.event_embed(row),
                 view=self.event_view(row),
                 allowed_mentions=SAFE_MENTIONS,
@@ -1962,7 +1968,7 @@ class ReminderCog(commands.Cog):
 
     @commands.command(name="time", description="Create public Discord time codes")
     async def time_prefix(self, ctx: commands.Context, *, when: str = "") -> None:
-        if not self.member_has_staff_access(ctx.guild, ctx.author):
+        if ctx.guild is None or not self.member_has_staff_access(ctx.guild, ctx.author):
             await ctx.send("Time tools are limited to configured staff.")
             return
         if not when.strip():
@@ -2411,7 +2417,7 @@ class ReminderCog(commands.Cog):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         legacy = custom_id.split("|")
         if len(legacy) == 3 and legacy[0] == "remindsubscribe" and legacy[2].isdigit():
@@ -2651,7 +2657,10 @@ class ReminderCog(commands.Cog):
                     embed = branded_embed("🔔 Reminder", description=row.get("description") or None)
                     embed.add_field(name="Reminder", value=row["title"], inline=False)
                     view = None
-                await user.send(embed=embed, view=view, allowed_mentions=SAFE_MENTIONS)
+                if view is None:
+                    await user.send(embed=embed, allowed_mentions=SAFE_MENTIONS)
+                else:
+                    await user.send(embed=embed, view=view, allowed_mentions=SAFE_MENTIONS)
         except (discord.Forbidden, discord.NotFound) as exc:
             category = "dm_privacy" if row["delivery_mode"] == "dm" else "deleted_channel"
             logger.warning("Reminder delivery permanent failure delivery_id=%s category=%s", delivery_id, category)
@@ -2671,7 +2680,7 @@ class ReminderCog(commands.Cog):
         logger.info("Reminder delivery sent delivery_id=%s reminder_id=%s trigger=%s", delivery_id, row["reminder_id"], row["trigger_key"])
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     if not LEGACY_ENABLED:
         ReminderCog.remind.remove_command("subscribe")
     await bot.add_cog(ReminderCog(bot))

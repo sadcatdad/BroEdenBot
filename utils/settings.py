@@ -214,7 +214,7 @@ SETTING_DEFINITIONS = (
         "EVENTS_HEADER_ASSET_ID",
         "reminders",
         "asset_id",
-        "Saved Embed/Message Editor asset shown as the header for /events. Leave blank to use the "
+        "Saved Message Studio asset shown as the header for /events. Leave blank to use the "
         "built-in Upcoming Events card. Supports {count} (upcoming event count) and {next_event} placeholders.",
         picker="asset",
     ),
@@ -320,7 +320,7 @@ SETTING_DEFINITIONS = (
         "STREAK_MILESTONE_ASSET_ID",
         "streaks",
         "asset_id",
-        "Saved Embed/Message Editor asset used for streak milestone announcements. Supports {user.feature}, {role.feature}, {member}, and {days} placeholders.",
+        "Saved Message Studio asset used for streak milestone announcements. Supports {user.feature}, {role.feature}, {member}, and {days} placeholders.",
         picker="asset",
         single=True,
         title="Streak Milestone Message / Embed",
@@ -410,7 +410,7 @@ SETTING_DEFINITIONS = (
         "BUMP_SUCCESS_ASSET_ID",
         "bumps",
         "asset_id",
-        "Saved Embed/Message Editor asset sent after a verified /bump. Supports {user.feature}, {role.feature}, {member}, {points}, and {reward_status} placeholders.",
+        "Saved Message Studio asset sent after a verified /bump. Supports {user.feature}, {role.feature}, {member}, {points}, and {reward_status} placeholders.",
         picker="asset",
         single=True,
         title="Successful Bump Response",
@@ -449,7 +449,7 @@ SETTING_DEFINITIONS = (
         "BUMP_REMINDER_ASSET_ID",
         "bumps",
         "asset_id",
-        "Saved Embed/Message Editor asset sent for the two-hour bump reminder. Supports {user.feature}, {role.feature}, {member}, and {role} placeholders.",
+        "Saved Message Studio asset sent for the two-hour bump reminder. Supports {user.feature}, {role.feature}, {member}, and {role} placeholders.",
         picker="asset",
         single=True,
         title="Bump Reminder Message / Embed",
@@ -874,9 +874,9 @@ def get_setting(key: str, default: Optional[str] = None) -> Optional[str]:
                 _warn_setting_read_failure(cache_key, key, "cached value", exc)
                 return cached
             _warn_setting_read_failure(cache_key, key, "environment", exc)
-    value = os.getenv(key)
-    if value is not None:
-        return value
+    env_value = os.getenv(key)
+    if env_value is not None:
+        return env_value
     if definition and definition.default != "":
         return definition.default
     return default
@@ -945,18 +945,18 @@ def normalize_setting_value(key: str, value: str) -> str:
         if not text:
             return ""
         if not text.isdigit():
-            raise ValueError("Choose a saved Embed/Message Editor asset.")
+            raise ValueError("Choose a saved Message Studio asset.")
         return text
     if definition.value_type == "datetime":
         if not text:
             return ""
         try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            timestamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
         except ValueError as exc:
             raise ValueError("Use an ISO 8601 date/time.") from exc
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc).isoformat()
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        return timestamp.astimezone(timezone.utc).isoformat()
     if definition.value_type == "csv_ids":
         if not text:
             return ""
@@ -1130,7 +1130,7 @@ def _setting_title(definition: SettingDefinition) -> str:
 
 
 def settings_for_dashboard() -> dict[str, list[dict[str, object]]]:
-    sections = {
+    sections: dict[str, list[dict[str, object]]] = {
         "ask": [],
         "permissions": [],
         "vcxp": [],

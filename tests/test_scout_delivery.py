@@ -1,5 +1,3 @@
-import asyncio
-import json
 import tempfile
 import time
 import unittest
@@ -76,7 +74,8 @@ class ScoutDeliveryTests(unittest.IsolatedAsyncioTestCase):
         with self.s.connect() as c:
             c.execute("UPDATE scout_jobs SET status='uncertain',attempted_at=?",(time.time(),))
         async def history(*args,**kw):
-            if False:yield None
+            if False:
+                yield None
         self.channel.history=history
         await self.cog.deliver(self.job())
         self.assertEqual(self.job()['status'],'uncertain')
@@ -205,7 +204,7 @@ class ScoutDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_change_edits_existing_card_with_clear_footer_and_no_ping(self):
         await self.cog.deliver(self.job())
-        r=self.s.change_status(self.admin,self.record['id'],'resolved',1,'All sorted')
+        self.s.change_status(self.admin,self.record['id'],'resolved',1,'All sorted')
         await self.cog.deliver(self.job())
         self.channel.send.assert_awaited_once()
         edit=self.channel.fetch_message.return_value.edit
@@ -216,7 +215,8 @@ class ScoutDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('All sorted',edit.call_args.kwargs['embed'].description)
 
     async def test_escalation_closed_before_initial_delivery_does_not_ping_higher_staff(self):
-        cfg=self.s.settings('1');self.s.save_settings(self.admin,dict(cfg,escalation_roles=['6']))
+        cfg=self.s.settings('1')
+        self.s.save_settings(self.admin,dict(cfg,escalation_roles=['6']))
         r=self.s.escalate(self.admin,'Need help')
         self.s.change_status(self.admin,r['id'],'resolved',1,'No longer needed')
         await self.cog.deliver(self.job())

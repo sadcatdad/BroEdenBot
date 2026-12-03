@@ -31,7 +31,7 @@
           <td>{{ item.get("messages_imported", 0) or 0 }}</td>
           <td>{{ (item.get("messages_skipped", 0) or 0) + (item.get("duplicates_skipped", 0) or 0) }}</td>
           <td>{{ item.get("channel_name") or "—" }}</td>
-          <td>{{ item.get("imported_at") or "—" }}</td>
+          <td>{{ item.get("imported_at")|friendly_datetime("—") }}</td>
         </tr>
       {% endfor %}
       </tbody>

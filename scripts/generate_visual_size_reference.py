@@ -6,8 +6,8 @@ import sys
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
-from utils.visual_studio.registry import REGISTRY, asset_type_guidance
-from utils.visual_studio.storage import ASSET_TYPES
+from utils.visual_studio.registry import REGISTRY, asset_type_guidance  # noqa: E402 - direct script execution needs the project root above
+from utils.visual_studio.storage import ASSET_TYPES  # noqa: E402 - direct script execution needs the project root above
 
 
 OUTPUT = PROJECT_ROOT / "docs" / "visual-content-studio-size-reference.md"

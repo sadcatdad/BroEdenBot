@@ -14,7 +14,7 @@ from typing import Any
 from utils.knowledge import reload_knowledge
 from utils.privacy import redact_sensitive_text
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -394,7 +394,7 @@ def queue_knowledge_reindex(doc_key: str | None, requested_by: str) -> int:
                 """,
                 (payload_json, requested_by),
             )
-            action_id = int(cursor.lastrowid)
+            action_id = inserted_row_id(cursor.lastrowid)
         connection.commit()
     _record_audit(
         doc_key=audit_doc_key,

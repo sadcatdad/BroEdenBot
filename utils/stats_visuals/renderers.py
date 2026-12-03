@@ -184,7 +184,7 @@ async def _render_ranked_graphic_result(
     rows_per_page = max(
         1,
         min(
-            int(visual_style.get("maximum_rows", LEADERBOARD_ROWS_PER_PAGE)),
+            int(str(visual_style.get("maximum_rows", LEADERBOARD_ROWS_PER_PAGE))),
             LEADERBOARD_ROWS_PER_PAGE,
         ),
     )
@@ -853,7 +853,7 @@ async def _render_compact_roster_result(
 
 
 async def render_ranked_graphic_result(**kwargs) -> RenderResult:
-    """Bound concurrent Pillow work for Raspberry Pi deployments."""
+    """Bound concurrent Pillow work to limit peak memory use."""
     async with _RENDER_SEMAPHORE:
         return await _render_ranked_graphic_result(**kwargs)
 

@@ -18,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from utils.exclusions import parse_csv_ids
+from utils.exclusions import parse_csv_ids  # noqa: E402 - direct script execution needs the project root above
 
 
 def parse_args() -> argparse.Namespace:
@@ -87,7 +87,7 @@ async def export_members(args: argparse.Namespace) -> int:
             "guild_id": str(args.guild_id),
             "role_ids": [str(role_id) for role_id in sorted(role_ids)],
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "users": sorted(users, key=lambda item: int(item["id"])),
+            "users": sorted(users, key=lambda item: int(str(item["id"]))),
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(

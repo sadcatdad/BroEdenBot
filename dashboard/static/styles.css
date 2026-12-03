@@ -301,9 +301,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .page-heading .muted { max-width: 44rem; margin-bottom: 0; }
 .card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .card-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.overview-metrics .card:nth-child(5) { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; }
-.overview-metrics .card:nth-child(5) p { margin: 0; }
-.overview-metrics .card:nth-child(5) .muted { margin-left: auto; }
+.card-grid.overview-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); }
 .card {
   min-width: 0;
   padding: 1.25rem;
@@ -1007,7 +1005,7 @@ details summary { color: var(--muted); cursor: pointer; }
   .card-grid, .card-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1023px) {
   .settings-card-grid, .feature-grid, .role-grid, .permission-groups { grid-template-columns: 1fr; }
   .setting-field { grid-template-columns: 1fr; }
   .access-mapping-form, .override-form, .filter-bar { grid-template-columns: 1fr; }
@@ -1229,7 +1227,7 @@ details summary { color: var(--muted); cursor: pointer; }
 .event-type-options { display: flex; flex-wrap: wrap; gap: 1rem; }
 .event-editor small { display: block; margin-top: .25rem; color: var(--muted); }
 
-@media (min-width: 981px) {
+@media (min-width: 1024px) {
   .member-event-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .member-event-grid .event-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .member-event-grid .event-cover { height: auto; min-height: 0; aspect-ratio: 16 / 9; }
@@ -1265,7 +1263,7 @@ details summary { color: var(--muted); cursor: pointer; }
 .status-default { color: var(--muted); }
 .card fieldset.stack { border: 0; margin: 0; min-width: 0; padding: 0; }
 
-@media (max-width: 980px) {
+@media (max-width: 1023px) {
   .visual-editor-layout, .visual-upload-layout { grid-template-columns: 1fr; }
   .visual-editor-sidebar, .sticky-panel { position: static; }
 }

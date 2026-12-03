@@ -3,7 +3,7 @@
 {% set s = theme.settings if theme else {'accent_color':'#f0319b','panel_color':'#171820','text_color':'#f4f4f7','muted_text_color':'#a7a8b3'} %}
 <div class="page-heading"><div><p class="eyebrow">Reusable design tokens</p><h1>{{ theme.name if theme else 'Create Theme' }}</h1></div></div>
 {% include "_visual_nav.html" %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 <section class="card">
   {% if can('visual.manage') %}<form method="post" action="{{ url_for('visual_theme_save') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf_token }}">{% if theme %}<input type="hidden" name="theme_id" value="{{ theme.id }}">{% endif %}{% else %}<div class="stack"><p class="muted">Your role can review this theme but cannot change it.</p>{% endif %}
     {% if theme and theme.is_builtin %}<div class="alert warning">The built-in production theme is read-only. Duplicate it from the Themes page to create an editable copy.</div>{% endif %}

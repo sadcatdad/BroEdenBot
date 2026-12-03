@@ -337,7 +337,7 @@ Other deletion failures retain the record and retry in five minutes. Claims and
 cleanup share the same transactional state. Audit channels do not receive one
 message per claim; claim history is stored in SQLite.
 
-## Raspberry Pi deployment
+## Deployment
 
 Use the existing service/deployment procedure. No service-unit changes or new
 secrets are needed. Bot and dashboard must point to the same persistent
@@ -379,7 +379,7 @@ it does not edit their Discord messages. Migration retries are idempotent.
 Stop both old processes before migrating and restart both on the new code;
 version 1 workers do not write the snapshots required by version 2. Keep the existing Python environment and pinned discord.py 2.7.1;
 Python 3.11+ remains recommended by the main README.
-Railway startup now validates Event Drops and takes a migration backup under
+Container startup validates Event Drops and takes a migration backup under
 `/data/backups/migrations` before upgrading, then starts the bot and dashboard.
 Do not run older workers alongside the v4 schema: their zero-point assumptions
 and missing snapshot fields are incompatible with these new settings.

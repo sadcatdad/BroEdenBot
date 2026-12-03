@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import discord
 
 from utils.settings import get_setting, settings_database_path
-from utils.sqlite import configure_sync_connection
+from utils.sqlite import configure_sync_connection, inserted_row_id
 
 
 MAX_EMBED_TOTAL_CHARS = 6000
@@ -404,7 +404,7 @@ def save_embed_template(
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (clean_name, clean_type, json.dumps(payload, ensure_ascii=False), now, now, updated_by),
                 )
-                saved_id = int(cursor.lastrowid)
+                saved_id = inserted_row_id(cursor.lastrowid)
             else:
                 cursor = connection.execute(
                     "UPDATE embed_templates SET name = ?, asset_type = ?, payload_json = ?, updated_at = ?, updated_by = ? "

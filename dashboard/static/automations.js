@@ -13,7 +13,6 @@
   const copy = (data) => JSON.parse(JSON.stringify(data));
   const editable = () => canManage && !state.selected?.archived;
   const changed = () => state.draft && JSON.stringify(state.draft) !== (state.selected ? JSON.stringify(state.selected.rule) : state.initial);
-  const date = (seconds) => new Date(seconds * 1000).toLocaleString();
   const title = (value) => value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
 
   function el(tag, attributes = {}, ...children) {
@@ -151,19 +150,11 @@
   }
 
   async function api(path = "", method = "GET", body) {
-    const response = await fetch(endpoint + path, {
-      method, redirect: "error",
+    return dashboardJSON(endpoint + path, {
+      method,
       headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-CSRF-Token": root.dataset.csrf },
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      if (Array.isArray(data.detail)) {
-        throw new Error(data.detail.map(({ path, message }) => path ? `${path} — ${message}` : message).join("\n"));
-      }
-      throw new Error(data.detail || `Request failed (HTTP ${response.status}).`);
-    }
-    return data;
+    }, path === "/draft" ? 120000 : 20000);
   }
 
   function feedback(node, message, failure = false) {
@@ -194,7 +185,7 @@
       const badges = el("div", { class: "auto-row" },
         el("span", { class: "badge" }, triggerLabel(row.rule.trigger)),
         el("span", { class: "badge" }, row.archived ? "Archived" : row.rule.enabled ? "Enabled" : "Disabled"));
-      const status = el("small", { class: "muted" }, `#${row.id} · ${row.last_triggered_at ? "Last triggered " + date(row.last_triggered_at) : "Never triggered"}`);
+      const status = el("small", { class: "muted" }, `#${row.id} · ${row.last_triggered_at ? "Last triggered " + row.last_triggered_label : "Never triggered"}`);
       const toggle = canManage && !row.archived && (moduleOn || row.rule.enabled)
         ? button(row.rule.enabled ? "Disable" : "Enable", (event) =>
           work(event.currentTarget, () => toggleRule(row, by("status")))) : null;
@@ -202,12 +193,13 @@
       return el("li", {}, open, badges, status, toggle);
     }));
     if (!matches.length) list.append(el("li", { class: "muted" }, filter ? "No rules match your search." :
-      by("archived").checked ? "No archived rules." : "No automation rules."));
+      by("archived").checked ? "No archived rules." : canManage ? "No automation rules. Choose New rule to create one." : "No automation rules."));
   }
 
   async function loadRules() {
     if (state.loading) return;
     state.loading = true;
+    by("archived").disabled = true;
     by("rules").setAttribute("aria-busy", "true");
     try {
       const data = await api(by("archived").checked ? "?archived=true" : "");
@@ -216,8 +208,16 @@
       state.discord = data.discord;
       indexLabels();
       renderList();
+      for (const control of [by("new"), by("gemini")]) {
+        if (control) control.disabled = false;
+      }
+    } catch (error) {
+      const placeholder = by("rules").querySelector(".loading-placeholder");
+      if (placeholder) placeholder.replaceWith(el("li", { class: "muted" }, "Rules could not be loaded. Use Refresh to try again."));
+      throw error;
     } finally {
       state.loading = false;
+      by("archived").disabled = false;
       by("rules").removeAttribute("aria-busy");
     }
   }
@@ -849,31 +849,31 @@
       const result = await api(path, "POST", payload);
       output.replaceChildren(
         el("h3", {}, result.matched ? "Rule matched" : "Rule did not match"),
-        !result.active && el("p", { class: "muted" }, "This rule is currently disabled."),
+        ...(!result.active ? [el("p", { class: "muted" }, "This rule is currently disabled.")] : []),
         el("ul", {}, renderTrace(result.trace)),
-        result.actions.length ? el("section", {}, el("h3", {}, "Actions that would run"),
+        ...(result.actions.length ? [el("section", {}, el("h3", {}, "Actions that would run"),
           el("ol", {}, result.actions.map((action) => el("li", {}, el("details", {},
             el("summary", {}, state.catalog.actions[action.type][0]),
-            el("pre", {}, JSON.stringify(action, null, 2))))))) : null);
+            el("pre", {}, JSON.stringify(action, null, 2)))))))] : []));
     }, output);
   });
 
   by("history").addEventListener("click", (event) => {
     const output = by("history-content");
-    output.replaceChildren(el("p", { class: "muted" }, "Loading history…"));
+    output.replaceChildren(el("p", { class: "loading-placeholder" }, "Loading history…"));
     by("history-dialog").showModal();
     work(event.currentTarget, async () => {
       const result = await api(`/${state.selected.id}/history`);
       output.replaceChildren(
         el("h3", {}, "Recent runs"),
         result.runs.length ? el("ul", {}, result.runs.map((run) => el("li", {},
-          el("details", {}, el("summary", {}, `${date(run.started_at)} · ${title(run.status)} · Revision ${run.revision}`),
+          el("details", {}, el("summary", {}, `${run.started_label} · ${title(run.status)} · Revision ${run.revision}`),
             el("ul", {}, run.results.map((step) => el("li", {},
               `${state.catalog.actions[step.type]?.[0] || step.type} · ${title(step.status)}`, step.detail && ` · ${step.detail}`))))))) :
           el("p", { class: "muted" }, "No runs recorded."),
         el("h3", {}, "Revisions"),
-        result.revisions.map((version) => el("details", {},
-          el("summary", {}, `Revision ${version.revision} · ${title(version.operation)} · ${date(version.changed_at)}`),
+        ...result.revisions.map((version) => el("details", {},
+          el("summary", {}, `Revision ${version.revision} · ${title(version.operation)} · ${version.changed_label}`),
           el("p", { class: "muted" }, `Changed by ${version.changed_by}`),
           el("pre", {}, JSON.stringify(version.definition, null, 2)))));
     }, output);

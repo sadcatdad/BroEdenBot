@@ -53,37 +53,23 @@ the next scheduled drop. Choose a gap long enough for export, verification,
 startup, and public routing. Claim expiry times remain real timestamps during
 an interruption.
 
-Confirm the source platform permits maintenance and recovery operations under
-its current plan. An existing running deployment does not prove that a new
-deployment will be allowed. If redeployment is blocked, explicitly choose
-whether to restore that capability or proceed without an immediate source-host
-fallback before retiring the old deployment.
-
-Stop source writers before taking the final coordinated snapshot. Health-only
-maintenance is preferred when available. A directly supervised service needs a
-separately rehearsed pause procedure: killing one child can terminate the
-supervisor and lose access to its volume. The coordinated pause procedure used
-for this migration acquires write barriers on all four databases before
-stopping every thread in both writers, verifies process identities, releases
-the barriers, and includes a bounded recovery watchdog. It verifies the pause
-again after snapshot creation and immediately before source retirement.
+Rehearse stopping and restarting the source services before cutover. Stop all
+source writers and take a coordinated snapshot of the four databases and
+visual assets. Verify that the writers remain stopped until handover finishes.
 
 Transfer and verify the final archive on both the recovery computer and the
 destination. Check every restored file against its source hash and run full
 integrity and foreign-key checks on all four databases. Preserve the rehearsal
 directory separately; do not merge a new snapshot into old rehearsal files.
 
-Confirm the source deployment is stopped before enabling production on the
-destination. The activation helper requires a matching verified snapshot and,
-for the retirement workflow, recent evidence that Railway removed the old
-deployment and has no other active deployment. Future Railway deployments
-remain configured for health-only mode.
+Confirm that the source has no active bot instance before activating the
+destination. Keep the verified snapshot and the source shutdown record with
+the recovery archive.
 
 Start the destination using the production configuration, then verify Discord
 readiness, database health, and preserved claim counts before changing public
 routing. Configure both Garden hostnames on the new tunnel with service URL
-`http://app:3000` and no path restriction. Preserve unrelated DNS records and
-Railway verification TXT records. Save the old CNAME targets before replacing
+`http://app:3000` and no path restriction. Preserve unrelated DNS and verification records. Save the old CNAME targets before replacing
 them; an existing CNAME can prevent Cloudflare from adding a tunnel hostname.
 
 Verify public HTTPS health, Garden login and OAuth callback, authorized pages,
@@ -142,17 +128,11 @@ candidate without stopping production. The normal deploy refuses open Event
 Drop windows and drops due within five minutes. Backups are retained rather
 than automatically deleted; the command refuses if recovery space is low.
 
-Before the new host has started, the original paused writers can be resumed
-only while their original deployment still exists. After Railway retirement,
-recover the new host from the verified archive or restore Railway deployment
-entitlement before rebuilding there. Retain source volumes and recovery
-archives until operation and off-host backups have been verified.
-
-Once the new host has started, it may contain newer writes even if startup
-verification later fails. Stop it and capture its current four databases and
-assets together before any reverse transfer. Restore and validate that current
-state on the chosen host, then start exactly one bot. Resuming the old frozen
-Railway files alone would discard newer activity.
+Keep the source volumes and recovery archives until operation and off-host
+backups have been verified. If the destination has accepted writes, stop its
+writers and capture its current four databases and assets together before
+rolling back. Restore and validate that state on the chosen host, then start
+exactly one bot instance.
 
 ### Restarting the deployed release
 

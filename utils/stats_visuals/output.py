@@ -59,8 +59,8 @@ def build_render_result(
     target = target_bytes or image_target_bytes()
     factories = list(factories)
     page_count = len(factories)
-    pages = []  # type: List[RenderPage]
-    warnings = []  # type: List[RenderWarning]
+    pages: list[RenderPage] = []
+    warnings: list[RenderWarning] = []
 
     for index, factory in enumerate(factories, start=1):
         width, height = profile.width, profile.height

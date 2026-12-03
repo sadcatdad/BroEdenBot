@@ -19,6 +19,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from utils.bot import DatabaseBot, interaction_guild
 from config import COLOR
 from utils.access import configured_staff_role_ids
 from utils.ranked_graphic import (
@@ -40,6 +41,7 @@ from utils.embed_templates import (
     render_feature_payload,
 )
 from utils.streaks import STREAK_SCHEMA, compute_streaks, is_streak_milestone
+from utils.sqlite import inserted_row_id
 
 
 logger = logging.getLogger(__name__)
@@ -91,7 +93,7 @@ class Streaks(commands.Cog):
         description="Daily community activity streaks",
     )
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: DatabaseBot) -> None:
         self.bot = bot
         self._weekly_refresh_started = False
         self._heartbeat_initialized: set[int] = set()
@@ -117,7 +119,7 @@ class Streaks(commands.Cog):
         if not self.restore_worker.is_running():
             self.restore_worker.start()
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.weekly_refresh.cancel()
         self.heartbeat_worker.cancel()
         self.restore_worker.cancel()
@@ -171,7 +173,7 @@ class Streaks(commands.Cog):
         ):
             return True
         permissions_for = getattr(channel, "permissions_for", None)
-        if permissions_for is None:
+        if permissions_for is None or message.guild is None:
             return True
         default_role = message.guild.default_role
         permissions = permissions_for(default_role)
@@ -414,7 +416,7 @@ class Streaks(commands.Cog):
         if result is None:
             return
         current, milestone_earned = result
-        if milestone_earned:
+        if milestone_earned and message.guild is not None:
             try:
                 await message.add_reaction("🎉")
             except (discord.Forbidden, discord.HTTPException):
@@ -544,7 +546,7 @@ class Streaks(commands.Cog):
         await self.bot.db.commit()
 
     @staticmethod
-    def _milestone_message(member: discord.Member, days: int) -> str:
+    def _milestone_message(member: discord.abc.User, days: int) -> str:
         return (
             STREAK_MILESTONE_MESSAGE_DEFAULT.replace("{member}", member.mention)
             .replace("{days}", str(days))
@@ -553,7 +555,7 @@ class Streaks(commands.Cog):
 
     async def _milestone_asset_payload(
         self,
-        member: discord.Member,
+        member: discord.abc.User,
         days: int,
     ) -> Optional[dict]:
         template_id = str(
@@ -583,7 +585,7 @@ class Streaks(commands.Cog):
     async def _send_milestone_notification(
         self,
         guild: discord.Guild,
-        member: discord.Member,
+        member: discord.abc.User,
         milestone_days: int,
     ) -> None:
         raw_channel_id = str(
@@ -648,7 +650,7 @@ class Streaks(commands.Cog):
     async def _milestone_embed(
         self,
         guild_id: int,
-        member: discord.Member,
+        member: discord.abc.User,
         milestone_days: int,
     ) -> discord.Embed:
         current, longest = await self._recompute(guild_id, member.id)
@@ -831,14 +833,14 @@ class Streaks(commands.Cog):
     ) -> None:
         mode = streak_type.value if streak_type else "current"
         await interaction.response.defer(thinking=True)
-        file, view = await self._leaderboard_page(interaction.guild, mode)
+        file, view = await self._leaderboard_page(interaction_guild(interaction), mode)
         await interaction.followup.send(file=file, view=view)
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         parts = custom_id.split("|")
         if (
@@ -925,6 +927,10 @@ class Streaks(commands.Cog):
                 return
         if getattr(getattr(channel, "guild", None), "id", None) != guild.id:
             return
+        fetch = getattr(channel, "fetch_message", None)
+        send = getattr(channel, "send", None)
+        if fetch is None or send is None:
+            return
         now = datetime.now(self._timezone())
         week_key = f"{now.isocalendar().year}-W{now.isocalendar().week:02}"
         cursor = await self.bot.db.execute(
@@ -946,7 +952,7 @@ class Streaks(commands.Cog):
         if row and int(row[0]) == channel_id:
             edit_attempted = True
             try:
-                message = await channel.fetch_message(int(row[1]))
+                message = await fetch(int(row[1]))
                 await message.edit(
                     embed=None,
                     attachments=[file],
@@ -962,7 +968,7 @@ class Streaks(commands.Cog):
                     weekly=True,
                 )
             try:
-                message = await channel.send(
+                message = await send(
                     file=file,
                     view=self._streak_view(guild.id),
                 )
@@ -1032,7 +1038,7 @@ class Streaks(commands.Cog):
                 now.isoformat(),
             ),
         )
-        request_id = int(cursor.lastrowid)
+        request_id = inserted_row_id(cursor.lastrowid)
         await cursor.close()
         logger.info(
             "Queued automatic streak restore request_id=%s guild_id=%s gap_minutes=%.1f",
@@ -1099,7 +1105,7 @@ class Streaks(commands.Cog):
         guild: discord.Guild,
         start: datetime,
         end: datetime,
-    ) -> dict[str, object]:
+    ) -> dict[str, int]:
         channels = list(getattr(guild, "text_channels", ()))
         channels.extend(
             thread
@@ -1220,7 +1226,7 @@ class Streaks(commands.Cog):
             and int(result["channels_failed"]) > 0
         ):
             status = "failed"
-            error = "No configured public channel history could be read."
+            error: Optional[str] = "No configured public channel history could be read."
         else:
             status = "completed"
             error = (
@@ -1244,7 +1250,7 @@ class Streaks(commands.Cog):
         *,
         status: str,
         error: Optional[str],
-        result: Optional[dict[str, object]] = None,
+        result: Optional[dict[str, int]] = None,
     ) -> None:
         result = result or {}
         now = datetime.now(timezone.utc).isoformat()
@@ -1317,5 +1323,5 @@ class Streaks(commands.Cog):
         await self.bot.wait_until_ready()
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(Streaks(bot))

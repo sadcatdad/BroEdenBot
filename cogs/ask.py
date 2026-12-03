@@ -3,7 +3,7 @@ import logging
 import os
 import re
 import time
-from typing import Optional
+from typing import Any, Optional
 
 import aiosqlite
 import discord
@@ -300,7 +300,7 @@ class Ask(commands.Cog):
         ).strip()
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         self.client = genai.Client(api_key=api_key) if api_key else None
-        self._last_use_by_user = {}
+        self._last_use_by_user: dict[int, float] = {}
         self._cooldown_lock = asyncio.Lock()
 
     async def _is_rate_limited(self, user_id: int) -> bool:
@@ -335,7 +335,7 @@ class Ask(commands.Cog):
         if self.client is None:
             raise RuntimeError("GEMINI_API_KEY is missing.")
 
-        config_kwargs = {
+        config_kwargs: dict[str, Any] = {
             "temperature": 0.1,
             "max_output_tokens": 500,
         }
@@ -347,7 +347,7 @@ class Ask(commands.Cog):
         response = await self.client.aio.models.generate_content(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(**config_kwargs),
+            config=types.GenerateContentConfig.model_validate(config_kwargs),
         )
         try:
             response_text = response.text

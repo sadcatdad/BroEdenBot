@@ -7,8 +7,8 @@
   </div>
   <span class="badge status-{{ document.status }}">{{ document.status }}</span>
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 {% if document.visibility != "public" %}
 <div class="alert warning">This is {{ document.visibility }} material. Keep it inside the authenticated local dashboard.</div>
 {% endif %}
@@ -18,12 +18,12 @@
   <div class="detail-grid">
     <div><span>Path</span><strong>{{ document.relative_path }}</strong></div>
     <div><span>Editable</span><strong>{{ "Yes" if document.editable else "No" }}</strong></div>
-    <div><span>Last modified</span><strong>{{ document.modified_at or "—" }}</strong></div>
+    <div><span>Last modified</span><strong>{{ document.modified_at|friendly_datetime("—") }}</strong></div>
     <div><span>File size</span><strong>{{ document.size_bytes }} bytes</strong></div>
     <div><span>Word count</span><strong>{{ document.word_count }}</strong></div>
     <div><span>Reindex supported</span><strong>{{ "Yes" if document.reindex_supported else "No" }}</strong></div>
   </div>
-  {% if document.error %}<div class="alert error">{{ document.error }}</div>{% endif %}
+  {% if document.error %}<div class="alert error" role="alert">{{ document.error }}</div>{% endif %}
 </section>
 
 <section class="card operation-actions">

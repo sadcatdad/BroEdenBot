@@ -7,7 +7,7 @@
   if (!toggle || !sidebar) return;
   const workspace = document.querySelector(".app-workspace");
   const skipLink = document.querySelector(".skip-link");
-  const mobile = window.matchMedia("(max-width: 980px)");
+  const mobile = window.matchMedia("(max-width: 1023px)");
   const focusable = () => [...sidebar.querySelectorAll(
     'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]'
   )].filter((element) => element.getClientRects().length && !element.closest("[inert]"));

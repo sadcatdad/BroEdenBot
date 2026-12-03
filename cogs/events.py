@@ -13,6 +13,7 @@ from typing import Any, Optional
 import discord
 from discord.ext import commands, tasks
 
+from utils.bot import DatabaseBot
 from config import COLOR
 from utils.events import initialize_events_schema_async, utc_text
 from utils.reminder_service import DEFAULT_EVENT_OFFSETS, ReminderService, parse_utc
@@ -25,13 +26,6 @@ logger = logging.getLogger(__name__)
 def _event_type_name(entity_type: Any) -> str:
     name = str(getattr(entity_type, "name", entity_type) or "external").casefold()
     return "stage" if name in {"stage", "stage_instance"} else name
-
-
-def _parse_datetime(value: Any) -> datetime:
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def _next_recurrence_start(
@@ -49,9 +43,9 @@ def _next_recurrence_start(
     if anchor > after:
         return anchor
     try:
-        frequency = int(recurrence.get("frequency"))
+        frequency = int(recurrence["frequency"])
         interval = max(1, int(recurrence.get("interval") or 1))
-    except (TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
     if frequency not in {0, 1, 2, 3}:
         return None
@@ -79,8 +73,8 @@ def _next_recurrence_start(
     rule_end = None
     if recurrence.get("end"):
         try:
-            rule_end = _parse_datetime(recurrence["end"])
-        except (TypeError, ValueError):
+            rule_end = parse_utc(recurrence["end"])
+        except (KeyError, TypeError, ValueError):
             rule_end = None
 
     candidate_date = max(anchor.date(), after.astimezone(timezone.utc).date())
@@ -153,7 +147,7 @@ def _next_recurrence_start(
 class EventsSync(commands.Cog):
     """Keep the dashboard, Discord events, and canonical reminders aligned."""
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: DatabaseBot) -> None:
         self.bot = bot
         self.service = ReminderService(bot.db)
         self._guild_locks: dict[int, asyncio.Lock] = {}
@@ -181,7 +175,7 @@ class EventsSync(commands.Cog):
         )
         await self.bot.db.commit()
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.reconciliation.cancel()
         self.action_worker.cancel()
 
@@ -204,7 +198,7 @@ class EventsSync(commands.Cog):
             "SELECT * FROM reminder_items WHERE legacy_source = 'discord_scheduled_event' AND legacy_id = ?",
             (event_id,),
         )
-        start = _parse_datetime(payload["scheduled_at_utc"])
+        start = parse_utc(payload["scheduled_at_utc"])
         current = payload["status"] in {"scheduled", "active"} and start > datetime.now(timezone.utc)
         actor_id = int(payload.get("discord_creator_id") or getattr(self.bot.user, "id", 0) or 0)
         if not current:
@@ -331,7 +325,7 @@ class EventsSync(commands.Cog):
                 # ScheduledEvent, so retain it from the raw response.
                 raw_events = await guild._state.http.get_scheduled_events(guild.id, True)
                 events = [discord.ScheduledEvent(state=guild._state, data=item) for item in raw_events]
-                raw_by_id = {str(item.get("id")): item for item in raw_events}
+                raw_by_id = {str(item.get("id")): dict(item) for item in raw_events}
                 existing = await self.service.fetch_all(
                     "SELECT scheduled_event_id, reminder_id FROM dashboard_scheduled_events WHERE guild_id = ? AND status IN ('scheduled', 'active')",
                     (str(guild.id),),
@@ -737,8 +731,8 @@ class EventsSync(commands.Cog):
         if entity_type_name not in {"stage", "voice", "external"}:
             raise ValueError("Choose Stage, Voice, or External event type.")
         channel = await self._event_channel(guild, payload)
-        start = _parse_datetime(payload["scheduled_at_utc"])
-        end = _parse_datetime(payload["end_at_utc"]) if payload.get("end_at_utc") else None
+        start = parse_utc(payload["scheduled_at_utc"])
+        end = parse_utc(payload["end_at_utc"]) if payload.get("end_at_utc") else None
         if start <= datetime.now(timezone.utc):
             raise ValueError("Event start time must be in the future.")
         if entity_type_name == "external" and (not str(payload.get("location") or "").strip() or end is None):
@@ -750,7 +744,7 @@ class EventsSync(commands.Cog):
             "voice": discord.EntityType.voice,
             "external": discord.EntityType.external,
         }[entity_type_name]
-        kwargs = {
+        kwargs: dict[str, Any] = {
             "name": str(payload.get("name") or "").strip()[:100],
             "description": self._event_description(payload, action.get("requested_by_name") or ""),
             "start_time": start,
@@ -882,5 +876,5 @@ class EventsSync(commands.Cog):
         await self.bot.wait_until_ready()
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(EventsSync(bot))

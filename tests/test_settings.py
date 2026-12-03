@@ -250,7 +250,7 @@ class SettingsValidationTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(normalize_setting_value(key, asset_id), asset_id)
                 self.assertEqual(normalize_setting_value(key, ""), "")
-                with self.assertRaisesRegex(ValueError, "Embed/Message Editor asset"):
+                with self.assertRaisesRegex(ValueError, "Message Studio asset"):
                     normalize_setting_value(key, "not-an-asset")
 
     def test_forbidden_and_unknown_keys_are_rejected(self):

@@ -17,7 +17,7 @@ import aiosqlite
 
 from utils.reminder_service import ReminderService, initialize_schema_sync, parse_utc
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_connection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_connection, configure_sync_connection, inserted_row_id
 
 
 EVENT_TYPES = {"stage", "voice", "external"}
@@ -335,7 +335,7 @@ def queue_event_action(
             ),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return inserted_row_id(cursor.lastrowid)
 
 
 def get_event_action(action_id: int) -> Optional[dict[str, Any]]:

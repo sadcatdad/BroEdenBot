@@ -13,13 +13,14 @@ export VISUAL_ASSET_DIR="${VISUAL_ASSET_DIR:-$DATA_DIR/visual-assets}"
 export DASHBOARD_HOST="0.0.0.0"
 export DASHBOARD_PORT="$PORT"
 
+cd "$APP_DIR"
+
 if [[ "${BROEDEN_SEED_MODE:-false}" == "true" ]]; then
-  echo "Railway seed mode is active; serving health checks only."
-  exec python scripts/railway_seed_health.py
+  echo "Container seed mode is active; serving health checks only."
+  exec python scripts/seed_health.py
 fi
 
 mkdir -p "$VISUAL_ASSET_DIR" "$DATA_DIR/backups/migrations"
-cd "$APP_DIR"
 
 database_paths=(
   "$DATABASE_PATH"
@@ -30,7 +31,7 @@ database_paths=(
 
 for database in "${database_paths[@]}"; do
   if [[ ! -f "$database" ]]; then
-    echo "Required Railway database is missing: $database" >&2
+    echo "Required database is missing: $database" >&2
     exit 2
   fi
   result="$(sqlite3 -readonly "$database" 'PRAGMA quick_check(1);')"
@@ -88,7 +89,7 @@ wait -n "$bot_pid" "$dashboard_pid"
 status=$?
 set -e
 
-echo "A Railway service process exited with status $status; stopping its companion." >&2
+echo "An application process exited with status $status; stopping its companion." >&2
 if [[ "$status" -eq 0 ]]; then
   exit 1
 fi

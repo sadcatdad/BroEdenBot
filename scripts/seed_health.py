@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve only a health endpoint while an empty Railway volume is seeded."""
+"""Serve only a health endpoint while a new data volume is seeded."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def log_message(self, format_string: str, *args: object) -> None:
-        print("railway-seed-health: " + format_string % args, flush=True)
+        print("seed-health: " + format_string % args, flush=True)
 
 
 def main() -> None:

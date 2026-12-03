@@ -83,7 +83,8 @@ def archive_messages(path,guild,channel,start,end,anchor,excluded=()):
                 'julianday(timestamp)<=julianday(?)','coalesce(is_bot,0)=0',
                 'coalesce(is_webhook,0)=0','coalesce(is_deleted,0)=0',
                 '(edited_at IS NULL OR julianday(edited_at)<=julianday(?))',"trim(coalesce(content,''))!=''"]
-    iso=lambda v:datetime.fromtimestamp(v,UTC).isoformat()
+    def iso(v):
+        return datetime.fromtimestamp(v,UTC).isoformat()
     args=[str(guild),str(channel),iso(start),iso(end),iso(end)]
     if excluded:
         marks=','.join('?' for _ in excluded)
@@ -101,7 +102,8 @@ def buffer_messages(service,guild,channel,start,end,anchor,retention):
         (str(guild),str(channel),time.time()-retention*86400,start,end,anchor,MAX_MESSAGES+1))
     result=[]
     for row in rows:
-        m=json.loads(row['data']);created=_stamp(m.get('created_at'))
+        m=json.loads(row['data'])
+        created=_stamp(m.get('created_at'))
         if created is None or not start<=created<=end or m.get('is_bot') or m.get('is_webhook'):
             continue
         if m.get('edited_at') and (_stamp(m['edited_at']) or 0)>end:
@@ -113,7 +115,8 @@ def buffer_messages(service,guild,channel,start,end,anchor,retention):
 def sample_messages(rows, *, guild,channel,anchor,minutes,source,selected=None,now=None):
     now=time.time() if now is None else now
     start,end=anchor-minutes*60,min(now,anchor+minutes*60)
-    by_id={};truncated=False
+    by_id={}
+    truncated=False
     for m in [*rows,*([selected] if selected else [])]:
         at=_stamp(m.get('created_at'))
         edited=_stamp(m.get('edited_at'))
@@ -127,11 +130,13 @@ def sample_messages(rows, *, guild,channel,anchor,minutes,source,selected=None,n
         truncated=truncated or len(text)>1200
         by_id[str(m['message_id'])]=dict(id=str(m['message_id']),at=at,author=redact_sensitive_text(m.get('author_name') or m.get('author_id') or 'Unknown')[:80],text=text[:1200])
     candidates=sorted(by_id.values(),key=lambda m:abs(m['at']-anchor))
-    messages=[];size=0
+    messages=[]
+    size=0
     for m in candidates[:MAX_MESSAGES]:
         if size+len(m['text'])>MAX_CHARS:
             break
-        messages.append(m);size+=len(m['text'])
+        messages.append(m)
+        size+=len(m['text'])
     messages.sort(key=lambda m:m['at'])
     return dict(guild_id=str(guild),channel_id=str(channel),anchor_at=anchor,window_start=start,window_end=end,
         messages=messages,source=source,limited=truncated or len(messages)<len(candidates),message_count=len(messages),
@@ -168,7 +173,8 @@ async def summarize_context(service,actor,sample, *, advanced=False):
         if not isinstance(output['summary'],str):
             raise ValueError()
         text=redact_sensitive_text(output['summary']).strip()
-        ids=output['source_ids'];caveats=output['caveats']
+        ids=output['source_ids']
+        caveats=output['caveats']
         allowed={m['id'] for m in sample['messages']}
         if (not text or len(text)>3000 or not isinstance(ids,list) or not 1<=len(ids)<=4 or
                 any(not isinstance(mid,str) or mid not in allowed for mid in ids) or

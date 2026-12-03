@@ -19,22 +19,19 @@
   calendarYear?.addEventListener("change", changeCalendar);
   const eventsHeading = document.querySelector("[data-events-revision]");
   if (eventsHeading) {
+    const syncStatus = document.querySelector("[data-events-sync-warning]");
     let checking = false;
     const checkForUpdates = async () => {
       if (checking || document.hidden) return;
       checking = true;
       try {
-        const response = await fetch(eventsHeading.dataset.eventsStateUrl, {
-          headers: {Accept: "application/json"},
-          cache: "no-store",
-        });
-        if (!response.ok) return;
-        const result = await response.json();
+        const result = await dashboardJSON(eventsHeading.dataset.eventsStateUrl);
+        syncStatus.hidden = true;
         if (result.revision && result.revision !== eventsHeading.dataset.eventsRevision) {
           window.location.reload();
         }
       } catch (_) {
-        // A transient refresh failure should not interrupt the current page.
+        syncStatus.hidden = false;
       } finally {
         checking = false;
       }
@@ -63,12 +60,11 @@
   if (action) {
     const check = async () => {
       try {
-        const response = await fetch(action.dataset.eventActionUrl, {headers: {Accept: "application/json"}, cache: "no-store"});
-        if (!response.ok) return;
-        const result = await response.json();
+        const result = await dashboardJSON(action.dataset.eventActionUrl);
+        if (!["failed", "completed", "pending", "processing"].includes(result.status)) throw new Error("Unknown event status");
         action.textContent = result.status === "failed" ? `Event action failed: ${result.failure_reason || "Unknown error"}` : result.status === "completed" ? (result.result_message || "Event action completed.") : `Event action is ${result.status}…`;
         if (["pending", "processing"].includes(result.status)) window.setTimeout(check, 2000);
-      } catch (_) { action.textContent = "Event action status is temporarily unavailable."; }
+      } catch (_) { action.textContent = "Could not check the event action. Refresh to check its status before submitting again."; }
     }; check();
   }
 })();

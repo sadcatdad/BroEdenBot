@@ -37,7 +37,7 @@ For a module-by-module architecture and reliability map, see
 | `/remind subscriptions`, `/events`, and event **Remind Me** buttons | Roles in `REMINDER_SUBSCRIPTIONS_ALLOWED_ROLE_IDS`; blank allows all members. |
 | Dashboard `/events` schedule and DM controls | Signed-in current server members mapped to **Verified Member** (or a higher event-management dashboard role). |
 | Dashboard event create/edit/cancel | **Party Captain** can create and manage their own one-time events. Owner/Administrator can manage all one-time events. Recurring Discord events are read-only. |
-| The Garden **My BROfile**, **BRO Directory**, and **BROfile Management** | Signed-in current server members with `brofiles.edit` / `brofiles.view`; the built-in Verified Member and higher roles receive both member surfaces. `brofiles.manage` protects staff search/pagination, hide/delete moderation, upload storage, and role-badge mappings. |
+| The Garden **My BROfile**, **BRO Directory**, and **Brofile Management** | Signed-in current server members with `brofiles.edit` / `brofiles.view`; the built-in Verified Member and higher roles receive both member surfaces. `brofiles.manage` protects staff search/pagination, hide/delete moderation, upload storage, and role-badge mappings. |
 | `/remind help`, `/timezone`, `/time` | All server members. |
 | ModAI commands and context menus | Administrators or roles listed in `MODAI_ALLOWED_ROLE_IDS` |
 | Staff-note commands | Administrators or roles listed in `STAFF_NOTES_ALLOWED_ROLE_IDS` |
@@ -367,8 +367,8 @@ selected role is allowed to ping; notifications do not change claim eligibility.
 The bot loads Event Drops with the `events` module and uses the shared
 `DATABASE_PATH`. No new dependency or service changes are needed. Apply the
 version 5 `scripts/migrate_event_drops.py` migration with `--database`
-and `--backup-dir` while both old services are stopped during deployment; startup also initializes the same schema. Railway validates/upgrades it with a backup before starting either process.
-See [Event Drops configuration, reliability, and Pi deployment](docs/event_drops.md)
+and `--backup-dir` while both old services are stopped during deployment; startup also initializes the same schema. Container startup validates/upgrades it with a backup before starting either process.
+See [Event Drops configuration, reliability, and deployment](docs/event_drops.md)
 for permission requirements, timing semantics, image limits, recovery behavior,
 and the live smoke test.
 
@@ -393,7 +393,7 @@ reroutes, and refreshes those Discord attachments; removing media or deleting a
 profile queues its stored Discord message for cleanup.
 
 Owners, Administrators, and custom staff roles granted `brofiles.manage` use
-the role-based **Dashboard → BROfile Management** space. It provides a
+the role-based **Dashboard → Brofile Management** space. It provides a
 server-side searchable list of every saved profile, 15 profiles per page, a
 staff visibility hold, permanent deletion behind a typed `DELETE`
 confirmation, upload-storage readiness, and role badge configuration. A staff
@@ -405,11 +405,11 @@ forum post/thread ID—not its parent forum channel. New uploads pause until the
 destination and `visual` module are ready. Changing the destination queues
 existing profile images for safe rerouting.
 
-Configure role recognition from **BROfile Management**:
+Configure role recognition from **Brofile Management**:
 
 1. Upload a transparent graphic to **Visual Content Studio → Asset Library**
    with asset type **Badge**.
-2. Open **Dashboard → BROfile Management → BROfile badge mappings**.
+2. Open **Dashboard → Brofile Management → BROfile badge mappings**.
 3. Map the graphic to a role from the latest Discord metadata snapshot, add an
    accessible label, and choose a priority.
 
@@ -447,7 +447,7 @@ schedule a reminder automatically for two hours after the successful `/bump`.
 Detection accepts Discord's current interaction metadata and the legacy
 interaction shape, but only when the trusted DISBOARD response identifies the
 `bump` command and contains a known success message. `BUMP_SUCCESS_ASSET_ID`
-selects the Embed/Message Editor asset sent for the confirmation. Its message,
+selects the Message Studio asset sent for the confirmation. Its message,
 embed card, and first four configured buttons are used, and the bot reserves
 the fifth slot for the one-use **Bump Leaderboard** button. The asset supports
 `{user.feature}`, `{role.feature}`, `{member}`, `{points}`, and
@@ -607,20 +607,13 @@ BOT_OWNER_ALLOW_ADMINS=false
 - `/bot restart` requires a requester-only confirmation and launches a
   detached systemd restart.
 - `/bot deploy` requires a requester-only confirmation and launches
-  `./deploy.sh` as a detached systemd job from the Pi project directory.
+  `./deploy.sh` as a detached systemd job from the systemd checkout.
 
-Restart and deployment confirmations expire after 60 seconds. The Pi service
+Restart and deployment confirmations expire after 60 seconds. The optional systemd service
 account must have narrowly scoped passwordless permission for the documented
 `systemd-run` commands.
 
-Historical imports intentionally remain terminal-only because they can be
-long-running and require export files to be transferred first:
-
-```text
-bedsync        # Mac: transfer exports to the Pi
-bedimportdry   # Pi: preview imports
-bedimport      # Pi: run imports
-```
+Prepare and dry-run historical imports from the terminal using the [import workflow](docs/historical-imports.md).
 
 The default full-CSV workflow syncs `imports/message_context/` and runs
 `scripts/import_full_csv_exports.py`. Every CSV feeds private `/context`;
@@ -1697,7 +1690,7 @@ archive.
 
 Historical imports: see
 [docs/historical-imports.md](docs/historical-imports.md) for the complete
-DiscordChatExporter workflow, Pi transfer commands, archive handling, aliases,
+DiscordChatExporter workflow, export transfer, archive handling, aliases,
 and troubleshooting.
 
 Historical VC-log imports use a separate JSON workflow documented in
@@ -1916,13 +1909,13 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `ENABLE_LEGACY_REMINDER_COMMANDS` | Keeps `/reminder add`, `/reminder manage`, and `/remind subscribe` transition routes available. Defaults to `true`. |
 | `REMINDER_DELIVERY_GRACE_MINUTES` | Maximum age of a missed delivery that may be caught up after downtime. Defaults to `120`; valid runtime range is 1–1440 minutes. |
 | `REMINDER_EVENT_AUTO_SUBSCRIBE_CREATOR` | Automatically subscribes an event creator to the event defaults. Defaults to `true`. |
-| `EVENTS_HEADER_ASSET_ID` | Saved Embed/Message Editor asset used as the `/events` header. Blank uses the built-in Upcoming Events card. Supports `{count}` and `{next_event}` placeholders. |
+| `EVENTS_HEADER_ASSET_ID` | Saved Message Studio asset used as the `/events` header. Blank uses the built-in Upcoming Events card. Supports `{count}` and `{next_event}` placeholders. |
 | `EVENTS_ARTWORK_STORAGE_CHANNEL_ID` | Thread ID of an existing private Discord forum post used for artwork uploaded through the Events dashboard. Configure it from **Features → Events**. The compatibility key name is retained; the bot posts inside that thread, retains the Discord attachment link, and clears pending image bytes. |
 | `DISBOARD_BOT_USER_ID` | Official DISBOARD bot user ID trusted for verified success responses. |
 | `BUMP_REWARD_ROLE_ID` | Role granted after a verified bump for the external XP/reward handoff. |
-| `BUMP_SUCCESS_ASSET_ID` | Optional Embed/Message Editor asset sent after a verified bump. Supports `{user.feature}`, `{role.feature}`, `{member}`, `{points}`, and `{reward_status}`. |
+| `BUMP_SUCCESS_ASSET_ID` | Optional Message Studio asset sent after a verified bump. Supports `{user.feature}`, `{role.feature}`, `{member}`, `{points}`, and `{reward_status}`. |
 | `BUMP_PING_ROLE_ID` | Role mentioned through `{role.feature}` in automatic two-hour bump reminders. |
-| `BUMP_REMINDER_ASSET_ID` | Optional complete Embed/Message Editor asset for the two-hour reminder. Its configured content, embed, and buttons are sent without an automatic subscription button. |
+| `BUMP_REMINDER_ASSET_ID` | Optional complete Message Studio asset for the two-hour reminder. Its configured content, embed, and buttons are sent without an automatic subscription button. |
 | `BUMP_LEADERBOARD_CHANNEL_ID` | Channel receiving the seven-day Bump Legends post. |
 | `BUMP_POINTS_PER_SUCCESS` | Bump points awarded per verified success. Defaults to `1000`. |
 | `STREAK_TIMEZONE` | IANA timezone used for daily streak boundaries. Defaults to `America/Chicago`. |
@@ -1931,7 +1924,7 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `STREAK_EXCLUDED_CHANNEL_IDS` | Additional channels excluded from streak qualification. |
 | `STREAK_EXCLUDED_CATEGORY_IDS` | Categories whose channels are excluded from streak qualification. |
 | `STREAK_MILESTONE_CHANNEL_ID` | Optional channel for automatic milestone announcements. Leave blank for private-only milestone details. |
-| `STREAK_MILESTONE_ASSET_ID` | Optional Embed/Message Editor asset for milestone announcements. Supports `{user.feature}`, `{member}`, and `{days}`. |
+| `STREAK_MILESTONE_ASSET_ID` | Optional Message Studio asset for milestone announcements. Supports `{user.feature}`, `{member}`, and `{days}`. |
 | `STREAK_LEADERBOARD_CHANNEL_ID` | Channel receiving the persistent weekly streak tracker. |
 | `STREAK_RESTORE_ENABLED` | Enables automatic history recovery after a heartbeat gap. Defaults to `true`. |
 | `STREAK_RESTORE_GAP_MINUTES` | Missing-heartbeat duration that queues automatic recovery. Defaults to `10`. |
@@ -2002,8 +1995,8 @@ updated from the authenticated local dashboard without rewriting `.env`.
 | `STATS_IMAGE_TARGET_BYTES` | Maximum accepted size for each generated stats PNG. Defaults to `8000000` (8 MB); oversized pages are optimized or re-rendered within the documented minimum dimensions, and are never silently uploaded above the target. |
 | `VISUAL_ASSET_DIR` | Persistent normalized uploads for Visual Content Studio. Defaults to `data/visual-assets`; the bot and dashboard must use the same path. |
 | `VISUAL_ASSET_STORAGE_THREAD_ID` | Existing private Discord forum-post/thread ID used as the durable source for Visual Content Studio Asset Library images. Configure under **Features → Visual Content Studio**. |
-| `BROFILE_ASSET_STORAGE_THREAD_ID` | Existing private Discord forum-post/thread ID used for member BROfile banners and spotlight images. Configure under **BROfile Management**. |
-| `VISUAL_RENDER_CONCURRENCY` | Maximum concurrent centralized ranked/roster renders, clamped from `1` to `4`. Defaults to `2` for Raspberry Pi stability. |
+| `BROFILE_ASSET_STORAGE_THREAD_ID` | Existing private Discord forum-post/thread ID used for member BROfile banners and spotlight images. Configure under **Brofile Management**. |
+| `VISUAL_RENDER_CONCURRENCY` | Maximum concurrent centralized ranked/roster renders, clamped from `1` to `4`. Defaults to `2`. |
 | `DASHBOARD_ENABLED` | Enables the local dashboard when `true`. |
 | `DASHBOARD_HOST` | Dashboard bind address. Use `0.0.0.0` for access from the local network. |
 | `DASHBOARD_PORT` | Dashboard port. Defaults to `3000`. |
@@ -2080,7 +2073,7 @@ privileged operational area remains labeled **Admin Dashboard**. It provides sha
 historical-import status, database-backed editing for an explicit allowlist of
 safe runtime settings, AI framework status/usage, a unified Knowledge manager,
 a VC XP role-pulse readiness summary, stats graphics management, the reusable
-Message Studio (Embed/Message Editor), and aggregate analytics. It does not
+Message Studio, and aggregate analytics. It does not
 edit `.env`, modify bank records, expose Discord or Gemini secrets, or provide
 public hosting.
 
@@ -2124,7 +2117,7 @@ and a dashboard section receive a fixed menu switcher between **Member View** an
 **Admin Dashboard**, allowing staff to preview the member experience without
 changing their effective permissions.
 
-### Message Studio (Embed/Message Editor)
+### Message Studio
 
 The top-level **Message Studio** stores reusable Discord embed and message
 assets in the shared `data.db`. **Create** offers an **Embed** or **Message**
@@ -2205,7 +2198,7 @@ Or start it directly with Uvicorn:
 uvicorn dashboard.app:app --host 0.0.0.0 --port 3000
 ```
 
-Open `http://<pi-ip>:3000` or, when local hostname resolution is available,
+Open `http://localhost:3000` or, when local hostname resolution is available,
 `http://broedenbot.local:3000`. The deployed
 `https://garden.broeden.com` endpoint may remain behind the existing Cloudflare
 Tunnel/Access outer gate; the app does not create or configure that tunnel.
@@ -2213,8 +2206,16 @@ Keep `dashboard.broeden.com` routed to the same origin during the cutover and
 redirect it permanently to `garden.broeden.com`. The app-level redirect is a
 backup; an edge redirect in Cloudflare is preferred. Follow the
 [The Garden public-domain migration runbook](docs/the-garden-domain-migration.md)
-for the staged Railway, Cloudflare, Discord OAuth, verification, and rollback
+for the staged Cloudflare, Discord OAuth, verification, and rollback
 steps.
+
+### Dashboard display and request handling
+
+The Garden shows readable dates with an explicit time zone. General records use UTC, and event drops and visual schedules use their configured zone. Forms and API responses retain machine-readable dates. Below 1024 pixels the navigation opens from the header. Visual Studio cards use three, two, or one column as space permits.
+
+Interactive editors bound their requests and report errors in the current view. After a timeout while saving, refresh the record to check whether the change reached the server before retrying.
+
+For local source checks, use an isolated checkout with a disposable database, Python 3.13, the pinned requirements, pytest, Ruff, mypy, and Node.js. Run `ruff check .`, `mypy`, `python -m compileall -q main.py config.py automations cogs dashboard scripts utils`, and `python -m pytest`. Check dashboard scripts with `for file in dashboard/static/*.js; do node --check "$file" || exit 1; done`.
 
 ### Dashboard security and validation
 
@@ -2444,7 +2445,7 @@ sudo systemctl restart broeden-dashboard
 ```
 
 To permit those commands without giving the dashboard general root access,
-first find the executable path on the Pi:
+first find the executable path on the systemd host:
 
 ```bash
 command -v systemctl
@@ -2463,7 +2464,7 @@ If `command -v systemctl` returns `/bin/systemctl`, add:
 sadcatdad ALL=NOPASSWD: /bin/systemctl restart broedenbot, /bin/systemctl restart broeden-dashboard
 ```
 
-Use `/usr/bin/systemctl` instead when that is the path reported by the Pi.
+Use `/usr/bin/systemctl` instead when that is the path reported by the systemd host.
 Status and log reads normally need no sudoers entries. If the local system
 policy requires privileged reads, allow only these exact additional commands,
 using the paths returned by `command -v`:
@@ -2699,27 +2700,9 @@ zip -r BroEdenBot-safe.zip BroEdenBot \
      '*/assets/*.ttf'
 ```
 
-## Deploy on the Raspberry Pi
+## Self-hosted Docker deployment
 
-Commit and push the changes, then:
-
-```bash
-cd ~/BroEdenBot
-./deploy.sh
-```
-
-The deployment script should restart the bot. If it does not, restart the bot
-service or process manually so updated cogs and slash-command definitions are
-loaded and synchronized.
-
-The example bot and dashboard systemd units run a read-only SQLite quick check
-before every start. A missing virtual environment, missing runtime database, or
-failed integrity check prevents the service from starting, and systemd limits
-repeated restart attempts. Keep runtime databases on a filesystem that has been
-verified healthy; do not point either service at a mount reporting USB resets,
-I/O errors, an aborted journal, or a read-only remount.
-
-## Self-hosted Docker migration
+The container starts through `/app/scripts/container_start.sh`. Compose installations that set an explicit startup command should use this path or inherit the image default.
 
 On the Mac, deploy the latest bot code from GitHub `main` with **`bebotdeploy`**.
 This shortcut connects to the server and runs `~/broedenbot/deploy-from-git.sh`.
@@ -2762,61 +2745,7 @@ data; it never restores older database files automatically.
 The server keeps public source in `~/broedenbot/source`, separately from private
 `state/`, `service.env`, and tunnel credentials. Deployment backups and private
 startup logs stay under `~/broedenbot/deployments`. Keep enough disk space for
-these snapshots and retain an off-server recovery copy. The old `./deploy.sh`
-is the Raspberry Pi/systemd workflow; use `bebotdeploy` for the Docker server.
-
-See [the self-hosted migration and recovery guide](docs/self-hosted-migration.md)
-for preserving all four databases, uploaded assets, active campaigns, and Garden
-login settings when moving from Railway. Prepare and validate the destination in
-health-only mode, then transfer a fresh coordinated snapshot with source writers
-stopped. Confirm the source is stopped before starting the destination bot.
-
-## Deploy on Railway
-
-Railway runs the Discord bot and FastAPI dashboard together as one service so
-they can safely share a single persistent SQLite volume. The repository
-includes `Dockerfile`, `railway.toml`, and `scripts/railway_start.sh` for this
-layout. Mount a Railway volume at `/data`, upload the four existing databases,
-and configure these absolute paths:
-
-```env
-DATABASE_PATH=/data/data.db
-MESSAGE_CONTEXT_DB_PATH=/data/message_context.db
-STAFF_CONTEXT_DB_PATH=/data/staff_context.db
-BANK_DATABASE_PATH=/data/brobank.db
-VISUAL_ASSET_DIR=/data/visual-assets
-VISUAL_ASSET_STORAGE_THREAD_ID=your-private-forum-post-thread-id
-BROFILE_ASSET_STORAGE_THREAD_ID=your-private-brofile-forum-post-thread-id
-DASHBOARD_HOST=0.0.0.0
-DASHBOARD_COOKIE_SECURE=true
-DASHBOARD_PUBLIC_URL=https://garden.broeden.com
-DASHBOARD_LEGACY_HOSTS=dashboard.broeden.com
-DISCORD_OAUTH_REDIRECT_URI=https://garden.broeden.com/auth/discord/callback
-```
-
-Railway supplies `PORT`; the startup script binds the dashboard to that port,
-runs Uvicorn with Railway edge proxy headers trusted so generated redirects
-remain HTTPS,
-runs read-only SQLite quick checks, applies and validates the additive reminder
-and Visual Content Studio migrations, then supervises both long-running
-processes. A missing or malformed database prevents the deployment from
-starting. Configure `/health` as the service health check and keep the replica
-count at one because SQLite volumes cannot be shared safely across replicas.
-For a brand-new empty volume, temporarily set `BROEDEN_SEED_MODE=true`; this
-serves only `/health` so Railway can mount the volume for direct file upload.
-Set it back to `false` before the production deployment.
-
-Store `.env` values in Railway service variables, never in Git or the Docker
-image. The live bot only requires the four databases and the Visual Content
-Studio asset directory. Raw import exports are not runtime dependencies after
-their rows and import ledgers have been verified in SQLite; archive only the
-source files needed for a future re-import and remove redundant copies instead
-of placing them on the Railway volume. Enable scheduled Railway volume backups
-after the first verified deployment.
-
-After the owner IDs and Pi permissions are configured, `/bot deploy` provides
-the confirmation-gated Discord shortcut. Historical imports are never launched
-from Discord; continue using `bedimportdry` and `bedimport` in the terminal.
+these snapshots and retain an off-server recovery copy. For recovery and host transfers, see [Self-hosted migration and recovery](docs/self-hosted-migration.md).
 
 ## Scout Operations
 

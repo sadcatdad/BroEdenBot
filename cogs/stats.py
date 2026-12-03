@@ -1,4 +1,6 @@
+from typing import Any
 import asyncio
+from utils.bot import DatabaseBot, interaction_guild, interaction_guild_id
 from utils.csv_export import SafeCSVWriter, SafeCSVDictWriter
 import datetime
 import io
@@ -152,14 +154,14 @@ class RoleStatsModal(discord.ui.Modal):
         self.role = role
         self.channel = channel
         self.image = image
-        self.header = discord.ui.TextInput(
+        self.header: discord.ui.TextInput["RoleStatsModal"] = discord.ui.TextInput(
             label="Header",
             placeholder=f"{role.name} Members",
             style=discord.TextStyle.short,
             required=False,
             max_length=100,
         )
-        self.body = discord.ui.TextInput(
+        self.body: discord.ui.TextInput["RoleStatsModal"] = discord.ui.TextInput(
             label="Body",
             placeholder=(
                 "Add supporting text. Line breaks are preserved; "
@@ -183,7 +185,7 @@ class RoleStatsModal(discord.ui.Modal):
         )
 
     async def on_error(
-        self, interaction: discord.Interaction, error: Exception
+        self, interaction: discord.Interaction, error: Exception, item: Optional[discord.ui.Item] = None
     ) -> None:
         message = "The stats embed could not be created."
         if interaction.response.is_done():
@@ -215,7 +217,7 @@ class StatsDeleteSelect(discord.ui.Select):
             interaction.guild,
             self.values[0],
         )
-        for item in self.view.children:
+        for item in self.view.children if self.view is not None else ():
             item.disabled = True
         await interaction.edit_original_response(view=self.view)
         await interaction.followup.send(summary, ephemeral=True)
@@ -251,6 +253,9 @@ class StatsExportView(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True)
+        if interaction.message is None:
+            await interaction.followup.send("The report message is unavailable.", ephemeral=True)
+            return
         file = await self.cog._report_csv_file(
             interaction.guild,
             interaction.message.id,
@@ -275,7 +280,7 @@ class Stats(commands.Cog):
         parent=stats,
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
         self._refresh_tasks: Dict[Tuple[int, int], asyncio.Task] = {}
         self._export_view = StatsExportView(self)
@@ -735,7 +740,7 @@ class Stats(commands.Cog):
             return
 
         refreshed = await self._replace_roster_banner(
-            guild_id=interaction.guild_id,
+            guild_id=interaction_guild_id(interaction),
             message_id=int(tracker),
             image_url=image.url,
             image_data=image_data,
@@ -775,8 +780,8 @@ class Stats(commands.Cog):
         search = current.strip().casefold()
         choices = []
         for message_id, channel_id, role_id, title in rows:
-            channel = self._get_channel(interaction.guild, channel_id)
-            role = interaction.guild.get_role(role_id)
+            channel = self._get_channel(interaction_guild(interaction), channel_id)
+            role = interaction_guild(interaction).get_role(role_id)
             label = title or (
                 f"{role.name} Members" if role else f"Role {role_id} Members"
             )
@@ -928,7 +933,7 @@ class Stats(commands.Cog):
 
         await interaction.followup.send(
             f"Created a tracked stats embed for {role.mention} in "
-            f"{target_channel.mention}.",
+            f"<#{target_channel.id}>.",
             ephemeral=True,
         )
 
@@ -1005,7 +1010,7 @@ class Stats(commands.Cog):
         source_value = self._activity_source_value(source)
         config = {"days": selected_days, "source": source_value}
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "overview",
             config,
         )
@@ -1052,7 +1057,7 @@ class Stats(commands.Cog):
             "limit": limit,
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "channels",
             config,
         )
@@ -1099,7 +1104,7 @@ class Stats(commands.Cog):
             "limit": limit,
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "quiet",
             config,
         )
@@ -1149,7 +1154,7 @@ class Stats(commands.Cog):
             "include_left_members": include_left_members,
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "members",
             config,
         )
@@ -1188,7 +1193,7 @@ class Stats(commands.Cog):
         source_value = self._activity_source_value(source)
         config = {"days": days, "source": source_value}
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "trends",
             config,
         )
@@ -1233,7 +1238,7 @@ class Stats(commands.Cog):
             "limit": limit,
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "categories",
             config,
         )
@@ -1278,7 +1283,7 @@ class Stats(commands.Cog):
             "timezone": timezone.strip(),
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "heatmap",
             config,
         )
@@ -1321,7 +1326,7 @@ class Stats(commands.Cog):
             "include_left_members": include_left_members,
         }
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "vc",
             config,
         )
@@ -1366,7 +1371,7 @@ class Stats(commands.Cog):
         period_label = self._activity_period_label(selected_days)
         source_value = self._activity_source_value(source)
         file = await self._activity_export_file(
-            interaction.guild,
+            interaction_guild(interaction),
             selected_days,
             include_vc,
             source_value,
@@ -1384,9 +1389,9 @@ class Stats(commands.Cog):
             f"**{period_label}** "
             f"({'includes left members' if include_left_members else 'current members only for user rows'})."
             + (
-                f"\n⚠️ {member_filter_warning(self.bot, interaction.guild)}"
+                f"\n⚠️ {member_filter_warning(self.bot, interaction_guild(interaction))}"
                 if not include_left_members
-                and member_filter_warning(self.bot, interaction.guild)
+                and member_filter_warning(self.bot, interaction_guild(interaction))
                 else ""
             )
         )
@@ -1416,7 +1421,7 @@ class Stats(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         config = {"limit": limit}
         embed = await self._build_activity_report_embed(
-            interaction.guild,
+            interaction_guild(interaction),
             "importinfo",
             config,
         )
@@ -1451,7 +1456,7 @@ class Stats(commands.Cog):
         channel: Optional[discord.TextChannel] = None,
     ) -> None:
         target_channel = channel or interaction.channel
-        if not self._valid_target_channel(interaction, target_channel):
+        if target_channel is None or not self._valid_target_channel(interaction, target_channel):
             await interaction.response.send_message(
                 "The stats report must be sent in a text channel in this server.",
                 ephemeral=True,
@@ -1471,7 +1476,7 @@ class Stats(commands.Cog):
         )
         if created:
             await interaction.followup.send(
-                f"Created the tracked role comparison in {target_channel.mention}.",
+                f"Created the tracked role comparison in <#{target_channel.id}>.",
                 ephemeral=True,
             )
         else:
@@ -1503,7 +1508,7 @@ class Stats(commands.Cog):
         channel: Optional[discord.TextChannel] = None,
     ) -> None:
         target_channel = channel or interaction.channel
-        if not self._valid_target_channel(interaction, target_channel):
+        if target_channel is None or not self._valid_target_channel(interaction, target_channel):
             await interaction.response.send_message(
                 "The stats report must be sent in a text channel in this server.",
                 ephemeral=True,
@@ -1523,7 +1528,7 @@ class Stats(commands.Cog):
         )
         if created:
             await interaction.followup.send(
-                f"Created the tracked missing-role report in {target_channel.mention}.",
+                f"Created the tracked missing-role report in <#{target_channel.id}>.",
                 ephemeral=True,
             )
         else:
@@ -1967,7 +1972,7 @@ class Stats(commands.Cog):
     @app_commands.check(has_stats_delete_access)
     async def reset(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
-        summary = await self._delete_tracked_pages(interaction.guild, "all")
+        summary = await self._delete_tracked_pages(interaction_guild(interaction), "all")
         await interaction.followup.send(summary, ephemeral=True)
 
     @stats.command(
@@ -1981,7 +1986,7 @@ class Stats(commands.Cog):
         interaction: discord.Interaction,
     ) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        rows = await self._delete_menu_rows(interaction.guild_id)
+        rows = await self._delete_menu_rows(interaction_guild_id(interaction))
         if not rows:
             await interaction.followup.send(
                 "There are no tracked stats pages in this server.",
@@ -1998,8 +2003,8 @@ class Stats(commands.Cog):
             )
         ]
         for source, message_id, channel_id, role_id, title in rows[:24]:
-            channel = self._get_channel(interaction.guild, channel_id)
-            role = interaction.guild.get_role(role_id) if role_id else None
+            channel = self._get_channel(interaction_guild(interaction), channel_id)
+            role = interaction_guild(interaction).get_role(role_id) if role_id else None
             page_title = title or (
                 f"{role.name} Members" if role else f"Role {role_id} Members"
             )
@@ -3727,7 +3732,7 @@ class Stats(commands.Cog):
                     )
                 elif action["action_type"] == "sync_knowledge_source":
                     knowledge_cog = self.bot.get_cog("KnowledgeSources")
-                    if knowledge_cog is None:
+                    if knowledge_cog is None or not hasattr(knowledge_cog, "process_dashboard_sync"):
                         success = False
                         message = "Knowledge source cog is not loaded."
                     else:
@@ -3866,8 +3871,8 @@ class Stats(commands.Cog):
         self,
         guild: discord.Guild,
     ) -> tuple[list[dict], list[dict]]:
-        categories = []
-        channels = []
+        categories: list[dict[str, Any]] = []
+        channels: list[dict[str, Any]] = []
         category_children: dict[int, list[str]] = defaultdict(list)
 
         for channel in guild.channels:
@@ -4373,7 +4378,7 @@ class Stats(commands.Cog):
         )
         warning = member_filter_warning(self.bot, guild)
         if warning and not include_left:
-            embed.description += f"\n⚠️ {warning}"
+            embed.description = (embed.description or "") + f"\n⚠️ {warning}"
         if not filtered_rows:
             embed.add_field(
                 name="No results",
@@ -4559,7 +4564,7 @@ class Stats(commands.Cog):
             ),
         )
         category_config = load_channel_categories()
-        categories = defaultdict(
+        categories: defaultdict[str, dict[str, Any]] = defaultdict(
             lambda: {"messages": 0, "members": set(), "channels": defaultdict(int)}
         )
         for channel_id, channel_name, user_id, messages in rows:
@@ -4649,7 +4654,7 @@ class Stats(commands.Cog):
             timezone_label = "America/Chicago (fallback)"
         day_totals = {day: 0 for day in range(7)}
         hour_totals = {hour: 0 for hour in range(24)}
-        combo_totals = defaultdict(int)
+        combo_totals: defaultdict[tuple[int, int], int] = defaultdict(int)
         for activity_hour, messages in rows:
             try:
                 parsed = datetime.datetime.fromisoformat(
@@ -4681,9 +4686,9 @@ class Stats(commands.Cog):
                 inline=False,
             )
             return embed
-        busiest_day = max(day_totals, key=day_totals.get)
-        busiest_hour = max(hour_totals, key=hour_totals.get)
-        quietest_hour = min(hour_totals, key=hour_totals.get)
+        busiest_day = max(day_totals, key=day_totals.__getitem__)
+        busiest_hour = max(hour_totals, key=hour_totals.__getitem__)
+        quietest_hour = min(hour_totals, key=hour_totals.__getitem__)
         embed.add_field(
             name="Highlights",
             value=(
@@ -4923,7 +4928,7 @@ class Stats(commands.Cog):
         if report_type:
             try:
                 assets = await self._build_activity_report_assets(
-                    interaction.guild,
+                    interaction_guild(interaction),
                     report_type,
                     config or {},
                 )
@@ -5052,7 +5057,7 @@ class Stats(commands.Cog):
         )
 
     @staticmethod
-    def _member_username(member: discord.Member) -> str:
+    def _member_username(member: discord.abc.User) -> str:
         return (
             getattr(member, "name", None)
             or getattr(member, "global_name", None)
@@ -5098,5 +5103,5 @@ class Stats(commands.Cog):
             await interaction.response.send_message(message, ephemeral=True)
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(Stats(bot))

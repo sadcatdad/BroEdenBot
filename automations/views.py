@@ -20,7 +20,7 @@ class AutomationButton(discord.ui.DynamicItem[discord.ui.Button], template=r"aut
         return cls(int(match["rule_id"]), match["button_id"], item=item)
 
     async def callback(self, interaction: discord.Interaction):
-        cog = interaction.client.get_cog("AutomationCog")
+        cog = getattr(interaction.client, "get_cog", lambda _: None)("AutomationCog")
         if cog is None:
             await interaction.response.send_message("Automations are currently unavailable.", ephemeral=True)
             return

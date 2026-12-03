@@ -12,8 +12,8 @@
   </div>
   <span class="badge badge-{{ feature.health }}">{{ feature.health|title }}</span>
 </div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 {% if feature.key == 'advanced' %}<div class="settings-layout">{% include "_settings_nav.html" %}<div>{% endif %}
 {% if feature.missing_settings %}<div class="alert warning">Configuration is incomplete. Required values: {% for key in feature.missing_settings %}<code>{{ key }}</code>{{ ', ' if not loop.last else '' }}{% endfor %}.</div>{% endif %}

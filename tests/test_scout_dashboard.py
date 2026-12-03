@@ -224,9 +224,11 @@ class ScoutDashboardTests(unittest.TestCase):
         for profile,fields in forms.items():
             for f in fields:
                 prefix=profile+'.'+f['key']+'.'
-                data[prefix+'label']=f['label'];data[prefix+'placeholder']=f['placeholder']
+                data[prefix+'label']=f['label']
+                data[prefix+'placeholder']=f['placeholder']
                 for flag in ('enabled','required'):
-                    if f[flag] and not f['locked']:data[prefix+flag]='on'
+                    if f[flag] and not f['locked']:
+                        data[prefix+flag]='on'
         return data
 
     def test_form_builder_saves_shared_questions_and_preserves_answers_when_editing(self):
@@ -251,7 +253,8 @@ class ScoutDashboardTests(unittest.TestCase):
 
     def test_invalid_form_configuration_keeps_attempted_labels(self):
         self.login('owner','owner-password')
-        forms=self.s.settings('1')['forms'];forms['activity'][4].update(enabled=True,label='')
+        forms=self.s.settings('1')['forms']
+        forms['activity'][4].update(enabled=True,label='')
         response=self.client.post('/scouts/forms',data=self.form_payload(forms))
         self.assertEqual(response.status_code,400,response.text)
         self.assertIn('Enabled questions need a label',response.text)
@@ -339,7 +342,8 @@ class ScoutDashboardTests(unittest.TestCase):
 
     def test_system_evidence_is_recorded_and_has_no_workflow_status_form(self):
         from tests.test_scouts import confirmed_action
-        cfg=self.s.settings('1');self.s.save_settings(self.admin,dict(cfg,automatic_enabled=True))
+        cfg=self.s.settings('1')
+        self.s.save_settings(self.admin,dict(cfg,automatic_enabled=True))
         r=self.s.system('1','audit:100',confirmed_action())
         self.login()
         page=self.client.get('/scouts/records/'+r['short_id'])
@@ -355,7 +359,9 @@ class ScoutDashboardTests(unittest.TestCase):
             c.execute("DELETE FROM dashboard_rbac_migrations WHERE migration_key='2026_11_scout_workflow_status'")
         from dashboard import rbac
         rbac._INITIALIZED_PATHS.discard(str(self.path.resolve()))  # Simulate the first process start after upgrading.
-        initialize_rbac_schema();initialize_rbac_schema()
+        initialize_rbac_schema()
+        initialize_rbac_schema()
         roles={r['role_key']:r for r in list_roles()}
-        for key in ('owner','administrator'):self.assertIn('scouts.activity.status.manage',roles[key]['permissions'])
+        for key in ('owner','administrator'):
+            self.assertIn('scouts.activity.status.manage',roles[key]['permissions'])
         self.assertNotIn('scouts.activity.status.manage',roles['scout']['permissions'])

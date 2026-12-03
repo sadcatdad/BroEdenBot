@@ -1,6 +1,9 @@
 import os
 import unittest
 
+from tests.community_fixtures import evaluation_rows, contribution_evidence
+from utils.community_contribution import calculate_scorecard
+
 os.environ.setdefault("DISCORD_TOKEN", "test-token")
 
 from utils.context_render import (
@@ -59,9 +62,6 @@ class ParseAiJsonResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_ai_json_response("totally not json at all")
 
-
-from utils.community_contribution import calculate_scorecard
-from tests.community_fixtures import evaluation_rows, contribution_evidence
 
 
 class PublicUserEvaluationRenderTests(unittest.TestCase):

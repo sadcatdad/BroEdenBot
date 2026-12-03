@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from utils.sqlite import inserted_row_id
 
 
 logger = logging.getLogger(__name__)
@@ -248,7 +249,7 @@ def delivery_grace_minutes() -> int:
             "REMINDER_DELIVERY_GRACE_MINUTES",
             str(DEFAULT_DELIVERY_GRACE_MINUTES),
         )
-        return max(1, min(24 * 60, int(raw)))
+        return max(1, min(24 * 60, int(raw or "")))
     except ValueError:
         return DEFAULT_DELIVERY_GRACE_MINUTES
     except (ImportError, sqlite3.Error, OSError):
@@ -586,7 +587,7 @@ class ReminderService:
                 now,
             ),
         )
-        reminder_id = int(cursor.lastrowid)
+        reminder_id = inserted_row_id(cursor.lastrowid)
         await cursor.close()
         for index, occurrence_time in enumerate(dates):
             await self.db.execute(
@@ -1256,7 +1257,7 @@ class ReminderService:
         )
         await self.db.execute(
             "UPDATE reminder_items SET scheduled_at_utc = ?, updated_at_utc = ?, version = version + 1 WHERE id = ?",
-            (earliest["next_time"], utc_text(), occurrence["reminder_id"]),
+            (earliest["next_time"] if earliest else None, utc_text(), occurrence["reminder_id"]),
         )
         await self.audit(
             "occurrence_rescheduled",

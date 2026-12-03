@@ -9,8 +9,8 @@
   {% if can('settings.view') %}<a class="button secondary" href="{{ url_for('settings_features') }}#streaks">Configure Streaks</a>{% endif %}
 </div>
 
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card-grid">
   <article class="card"><p class="label">Tracked members</p><p class="metric">{{ "{:,}".format(streaks.summary.members) }}</p></article>
@@ -31,8 +31,8 @@
     <p class="muted">Queues a Discord history scan. The request stays pending if the bot is offline and runs when the local bot process returns.</p>
     {% if streaks.runtime %}
     <div class="status-list compact-grid">
-      <div><strong>Last heartbeat</strong><span>{{ streaks.runtime.last_heartbeat_at or "Never" }}</span></div>
-      <div><strong>Last restore</strong><span>{{ streaks.runtime.last_restore_at or "Never" }}</span></div>
+      <div><strong>Last heartbeat</strong><span>{{ streaks.runtime.last_heartbeat_at|friendly_datetime("Never") }}</span></div>
+      <div><strong>Last restore</strong><span>{{ streaks.runtime.last_restore_at|friendly_datetime("Never") }}</span></div>
       <div><strong>Result</strong><span>{{ streaks.runtime.last_restore_detail or "No restore completed yet" }}</span></div>
     </div>
     {% else %}
@@ -96,9 +96,9 @@
         <td><code>{{ member.user_id }}</code></td>
         <td><strong>{{ member.effective_current }} days</strong>{% if member.effective_current != member.current_streak %}<br><small class="warning-text">stored {{ member.current_streak }}</small>{% endif %}</td>
         <td>{{ member.longest_streak }} days</td>
-        <td>{{ member.last_qualified_date or "—" }}</td>
+        <td>{{ member.last_qualified_date|friendly_datetime("—") }}</td>
         <td>{{ member.tracked_days }}</td>
-        <td>{{ member.updated_at }}</td>
+        <td>{{ member.updated_at|friendly_datetime("—") }}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -113,7 +113,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>ID</th><th>Range</th><th>Source</th><th>Status</th><th>Recovered</th></tr></thead>
       <tbody>{% for restore in streaks.restores %}<tr>
-        <td>#{{ restore.id }}</td><td>{{ restore.start_at_utc }}<br>{{ restore.end_at_utc }}</td><td>{{ restore.request_source }}<br><small class="muted">{{ restore.requested_by }}</small></td><td><span class="badge status-{{ restore.status }}">{{ restore.status }}</span>{% if restore.error %}<br><small class="warning-text">{{ restore.error }}</small>{% endif %}</td><td>{{ restore.days_restored }} days<br><small class="muted">{{ restore.messages_scanned }} messages · {{ restore.members_restored }} members</small></td>
+        <td>#{{ restore.id }}</td><td>{{ restore.start_at_utc|friendly_datetime("—") }}<br>{{ restore.end_at_utc|friendly_datetime("—") }}</td><td>{{ restore.request_source }}<br><small class="muted">{{ restore.requested_by }}</small></td><td><span class="badge status-{{ restore.status }}">{{ restore.status }}</span>{% if restore.error %}<br><small class="warning-text">{{ restore.error }}</small>{% endif %}</td><td>{{ restore.days_restored }} days<br><small class="muted">{{ restore.messages_scanned }} messages · {{ restore.members_restored }} members</small></td>
       </tr>{% else %}<tr><td colspan="5" class="muted">No restore requests yet.</td></tr>{% endfor %}</tbody>
     </table></div>
   </article>
@@ -122,7 +122,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>ID</th><th>Member / Date</th><th>Action</th><th>Reason</th><th>Changed by</th></tr></thead>
       <tbody>{% for item in streaks.adjustments %}<tr>
-        <td>#{{ item.id }}</td><td><code>{{ item.user_id }}</code><br>{{ item.activity_date }}</td><td>{{ item.action }}</td><td>{{ item.reason }}</td><td>{{ item.changed_by }}<br><small class="muted">{{ item.created_at }}</small></td>
+        <td>#{{ item.id }}</td><td><code>{{ item.user_id }}</code><br>{{ item.activity_date }}</td><td>{{ item.action }}</td><td>{{ item.reason }}</td><td>{{ item.changed_by }}<br><small class="muted">{{ item.created_at|friendly_datetime("—") }}</small></td>
       </tr>{% else %}<tr><td colspan="5" class="muted">No manual adjustments yet.</td></tr>{% endfor %}</tbody>
     </table></div>
   </article>

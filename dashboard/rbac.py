@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 @dataclass(frozen=True)
@@ -328,7 +328,7 @@ def initialize_rbac_schema() -> None:
                     """,
                     (role_key, definition["name"], definition["description"], now),
                 )
-                role_id = int(cursor.lastrowid)
+                role_id = inserted_row_id(cursor.lastrowid)
                 connection.executemany(
                     "INSERT INTO dashboard_role_permissions(role_id, permission_key) VALUES (?, ?)",
                     [
@@ -621,7 +621,7 @@ def permissions_for_discord_member(
         )
         if user is not None and str(user["status"]).casefold() != "active":
             return set()
-        role_ids = set()
+        role_ids: set[int] = set()
         live_roles = [str(r) for r in live_role_ids]
         if live_roles:
             placeholders = ",".join("?" for _ in live_roles)
@@ -649,7 +649,7 @@ def permissions_for_discord_member(
                 ).fetchone()
                 if row:
                     role_ids.add(row[0])
-        permissions = set()
+        permissions: set[str] = set()
         for role_id in role_ids:
             if (
                 connection.execute(
@@ -901,7 +901,7 @@ def save_custom_role(
                 """,
                 (role_key, clean_name, str(description or "").strip()[:300], _utc_now()),
             )
-            role_id = int(cursor.lastrowid)
+            role_id = inserted_row_id(cursor.lastrowid)
         else:
             existing = connection.execute(
                 "SELECT is_system FROM dashboard_roles WHERE id = ?", (int(role_id),)
@@ -1132,7 +1132,7 @@ def access_overview(
 ) -> dict[str, Any]:
     initialize_rbac_schema()
     roles = list_roles()
-    scope = (
+    scope: dict[str, Any] = (
         access_management_scope(actor_user_id)
         if actor_user_id is not None
         else {

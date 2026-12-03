@@ -8,7 +8,7 @@ import re
 import secrets
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -17,6 +17,7 @@ import uvicorn
 from starlette.concurrency import run_in_threadpool
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, HTTPException, Request, status
+from starlette.datastructures import UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -40,7 +41,9 @@ from dashboard.auth import (
     session_max_age,
 )
 from dashboard.assets import static_asset_url
+from dashboard.formatting import friendly_datetime
 from dashboard.security import (
+    DatabaseID,
     DashboardSecurityMiddleware,
     clear_login_attempts,
     reserve_login_attempt,
@@ -86,6 +89,9 @@ from dashboard.reminders_manager import (
     reminder_detail as dashboard_reminder_detail,
     reminder_overview as dashboard_reminder_overview,
 )
+from dashboard.scouts_routes import install_scout_routes
+from dashboard.automations_routes import install_automation_routes
+from dashboard.member_verification_routes import install_member_verification_routes
 from dashboard.event_drops_routes import install_event_drop_routes
 from dashboard.events_manager import (
     MAX_EVENT_IMAGE_BYTES,
@@ -592,7 +598,7 @@ app.add_middleware(
     same_site="lax",
     # Set DASHBOARD_COOKIE_SECURE=true when the dashboard is served over HTTPS
     # (e.g. behind a TLS reverse proxy) so the session cookie is only sent over
-    # secure connections. Defaults to False for plain-HTTP LAN access on the Pi.
+    # secure connections. Defaults to False for local development over HTTP.
     https_only=env_flag("DASHBOARD_COOKIE_SECURE", default=False),
 )
 app.mount("/static", StaticFiles(directory=DASHBOARD_DIR / "static"), name="static")
@@ -600,23 +606,6 @@ app.add_middleware(DashboardSecurityMiddleware)
 templates = Jinja2Templates(directory=DASHBOARD_DIR / "templates")
 templates.env.globals['static_asset_url'] = static_asset_url
 templates.env.filters["display_name"] = normalize_display_name
-
-
-def friendly_datetime(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return "Never"
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return text
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    local = parsed.astimezone()
-    return "{} {}, {} at {}".format(
-        local.strftime("%B"), local.day, local.year,
-        local.strftime("%I:%M %p %Z").lstrip("0"),
-    )
 
 
 templates.env.filters["friendly_datetime"] = friendly_datetime
@@ -788,7 +777,7 @@ def authenticated_landing_url(request: Request) -> Any:
 
 
 @app.get("/login", response_class=HTMLResponse, name="login_page")
-async def login_page(request: Request) -> HTMLResponse:
+async def login_page(request: Request) -> Response:
     if is_authenticated(request) and dashboard_enabled():
         return RedirectResponse(
             url=authenticated_landing_url(request),
@@ -803,7 +792,7 @@ async def login(
     username: str = Form(...),
     password: str = Form(...),
     csrf: str = Form(...),
-) -> HTMLResponse:
+) -> Response:
     if not dashboard_enabled():
         error = "The Garden is disabled. Set DASHBOARD_ENABLED=true to use it."
     elif not csrf_is_valid(request, csrf):
@@ -1033,7 +1022,7 @@ async def users_redirect(request: Request) -> RedirectResponse:
 
 
 @app.get("/settings/users", response_class=HTMLResponse, name="users_page")
-async def users_page(request: Request) -> HTMLResponse:
+async def users_page(request: Request) -> Response:
     return RedirectResponse(
         url=request.url_for("settings_access"),
         status_code=status.HTTP_303_SEE_OTHER,
@@ -1041,7 +1030,7 @@ async def users_page(request: Request) -> HTMLResponse:
 
 
 @app.get("/", response_class=HTMLResponse, name="home")
-async def home(request: Request) -> HTMLResponse:
+async def home(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     database = database_status(find_database_path())
@@ -1187,7 +1176,7 @@ async def events_page(request: Request) -> HTMLResponse:
     manage_all = has_permission(request, "events.edit_all")
     for event in events:
         event["can_manage"] = not event.get("is_recurring") and _event_manage_allowed(request, event)
-    readiness = event_sync_status(guild_id) if guild_id else {"last_error": "GUILD_ID is not configured."}
+    readiness: dict[str, Any] = event_sync_status(guild_id) if guild_id else {"last_error": "GUILD_ID is not configured."}
     readiness.update({
         "events_module": "events" in (os.getenv("ENABLED_MODULES", "").replace(",", " ").split()) or not os.getenv("ENABLED_MODULES", "").strip(),
         "reminders_module": "reminders" in (os.getenv("ENABLED_MODULES", "").replace(",", " ").split()) or not os.getenv("ENABLED_MODULES", "").strip(),
@@ -1252,7 +1241,9 @@ async def _queue_event_form(request: Request, event: dict[str, Any] | None = Non
                 raise ValueError("That Discord channel is not eligible for this event type.")
         upload = form.get("artwork")
         image_bytes = image_type = None
-        if upload is not None and getattr(upload, "filename", ""):
+        if isinstance(upload, str) and upload:
+            raise ValueError("Choose an image file for the event artwork.")
+        if isinstance(upload, UploadFile) and upload.filename:
             if not _event_artwork_storage_configured():
                 raise ValueError(
                     "Paste the Event Artwork Storage Forum Post thread ID in the Events dashboard settings before uploading artwork."
@@ -1407,7 +1398,7 @@ async def events_unsubscribe(request: Request, event_id: str) -> RedirectRespons
 
 
 @app.get("/events/actions/{action_id}", response_class=JSONResponse, name="events_action_status")
-async def events_action_status(request: Request, action_id: int) -> JSONResponse:
+async def events_action_status(request: Request, action_id: DatabaseID) -> JSONResponse:
     action = get_event_action(action_id)
     user, _ = _events_user(request)
     if action is None:
@@ -1459,7 +1450,7 @@ def _brofile_management_redirect(
 
 
 @app.get("/brofiles", response_class=HTMLResponse, name="brofile_directory")
-async def brofile_directory(request: Request) -> HTMLResponse:
+async def brofile_directory(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     guild_id = _brofile_guild_id()
@@ -1494,7 +1485,7 @@ async def brofile_management(
     request: Request,
     q: str = "",
     page: int = 1,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     guild_id = _brofile_guild_id()
@@ -1520,7 +1511,7 @@ async def brofile_management(
         name="brofile_management.html",
         context=template_context(
             request,
-            page_title="BROfile Management",
+            page_title="Brofile Management",
             page_data=page_data,
             role_options=role_options,
             badge_assets=list_assets(asset_type="badge"),
@@ -1647,7 +1638,7 @@ async def brofile_management_delete_confirm(
     user_id: str,
     q: str = "",
     page: int = 1,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     profile = get_brofile(_brofile_guild_id(), user_id)
@@ -1735,7 +1726,7 @@ async def brofile_management_delete(
 
 
 @app.get("/my-brofile", response_class=HTMLResponse, name="my_brofile_page")
-async def my_brofile_page(request: Request) -> HTMLResponse:
+async def my_brofile_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     guild_id = _brofile_guild_id()
@@ -1965,7 +1956,7 @@ async def brofile_media_image(
     "/brofiles/badges/{mapping_id}/image",
     name="brofile_badge_image",
 )
-async def brofile_badge_image(request: Request, mapping_id: int) -> Response:
+async def brofile_badge_image(request: Request, mapping_id: DatabaseID) -> Response:
     if redirect := login_redirect(request):
         return redirect
     guild_id = _brofile_guild_id()
@@ -2027,7 +2018,7 @@ async def brofile_badge_save(request: Request) -> RedirectResponse:
 )
 async def brofile_badge_delete(
     request: Request,
-    mapping_id: int,
+    mapping_id: DatabaseID,
 ) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
@@ -2046,7 +2037,7 @@ async def brofile_badge_delete(
     response_class=HTMLResponse,
     name="brofile_detail",
 )
-async def brofile_detail(request: Request, user_id: str) -> HTMLResponse:
+async def brofile_detail(request: Request, user_id: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     guild_id = _brofile_guild_id()
@@ -2087,7 +2078,7 @@ async def streaks_page(
     request: Request,
     q: str = "",
     guild_id: str = "",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     try:
@@ -2183,7 +2174,7 @@ async def ai_page(
     command: Optional[str] = None,
     model: Optional[str] = None,
     status_filter: Optional[str] = None,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     if not ai_dashboard_visible():
@@ -2210,7 +2201,7 @@ async def ai_kb_page(
     visibility: Optional[str] = None,
     source_type: Optional[str] = None,
     limit: int = 5,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     if not has_permission(request, "ai.view"):
@@ -2251,7 +2242,7 @@ async def ai_kb_page(
 
 
 @app.get("/ai/kb/new", response_class=HTMLResponse, name="ai_kb_new")
-async def ai_kb_new(request: Request) -> HTMLResponse:
+async def ai_kb_new(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     if not has_permission(request, "ai.manage"):
@@ -2272,7 +2263,7 @@ async def ai_kb_new(request: Request) -> HTMLResponse:
 
 
 @app.get("/ai/kb/{source_name}/edit", response_class=HTMLResponse, name="ai_kb_edit")
-async def ai_kb_edit(request: Request, source_name: str) -> HTMLResponse:
+async def ai_kb_edit(request: Request, source_name: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     if not has_permission(request, "ai.manage"):
@@ -2418,8 +2409,8 @@ async def knowledge_live_save(request: Request) -> RedirectResponse:
 @app.post("/knowledge/live/{guild_id}/{channel_id}/remove", name="knowledge_live_remove")
 async def knowledge_live_remove(
     request: Request,
-    guild_id: int,
-    channel_id: int,
+    guild_id: DatabaseID,
+    channel_id: DatabaseID,
 ) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
@@ -2439,8 +2430,8 @@ async def knowledge_live_remove(
 @app.post("/knowledge/live/{guild_id}/{channel_id}/sync", name="knowledge_live_sync")
 async def knowledge_live_sync(
     request: Request,
-    guild_id: int,
-    channel_id: int,
+    guild_id: DatabaseID,
+    channel_id: DatabaseID,
 ) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
@@ -2506,7 +2497,7 @@ async def embed_templates_page(
     q: str = "",
     sort: str = "updated",
     order: str = "desc",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     clean_sort = sort if sort in {"name", "type", "updated", "features"} else "updated"
@@ -2516,7 +2507,7 @@ async def embed_templates_page(
         name="embeds.html",
         context=template_context(
             request,
-            page_title="Embed/Message Editor",
+            page_title="Message Studio",
             embeds=list_embed_templates(q, clean_sort, clean_order),
             query=q,
             sort=clean_sort,
@@ -2528,7 +2519,7 @@ async def embed_templates_page(
 
 
 @app.get("/embeds/new", response_class=HTMLResponse, name="embed_new")
-async def embed_new(request: Request, asset_type: str = "embed") -> HTMLResponse:
+async def embed_new(request: Request, asset_type: str = "embed") -> Response:
     if redirect := login_redirect(request):
         return redirect
     clean_type = asset_type.casefold()
@@ -2538,7 +2529,7 @@ async def embed_new(request: Request, asset_type: str = "embed") -> HTMLResponse
 
 
 @app.get("/embeds/{template_id}/edit", response_class=HTMLResponse, name="embed_edit")
-async def embed_edit(request: Request, template_id: int) -> HTMLResponse:
+async def embed_edit(request: Request, template_id: DatabaseID) -> Response:
     if redirect := login_redirect(request):
         return redirect
     template = get_embed_template(template_id)
@@ -2596,7 +2587,7 @@ async def embed_save(request: Request) -> Response:
 
 
 @app.post("/embeds/{template_id}/delete", name="embed_delete")
-async def embed_delete(request: Request, template_id: int) -> RedirectResponse:
+async def embed_delete(request: Request, template_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_action_csrf(request)
@@ -2722,7 +2713,7 @@ def visual_template_response(
 
 @app.get("/visual", response_class=HTMLResponse, name="visual_templates")
 @app.get("/visual/templates", response_class=HTMLResponse)
-async def visual_templates_page(request: Request, category: str = "") -> HTMLResponse:
+async def visual_templates_page(request: Request, category: str = "") -> Response:
     if redirect := login_redirect(request):
         return redirect
     registered = list_visual_templates()
@@ -2745,7 +2736,7 @@ async def visual_templates_page(request: Request, category: str = "") -> HTMLRes
 
 
 @app.get("/visual/templates/{template_key}", response_class=HTMLResponse, name="visual_template_edit")
-async def visual_template_edit(request: Request, template_key: str) -> HTMLResponse:
+async def visual_template_edit(request: Request, template_key: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     try:
@@ -2950,7 +2941,7 @@ async def visual_global_schedule_save(request: Request) -> RedirectResponse:
 
 
 @app.post("/visual/schedules/{schedule_id}/toggle", name="visual_schedule_toggle")
-async def visual_schedule_toggle(request: Request, schedule_id: int) -> RedirectResponse:
+async def visual_schedule_toggle(request: Request, schedule_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     form = await require_visual_admin(request)
@@ -2976,7 +2967,7 @@ async def visual_schedule_toggle(request: Request, schedule_id: int) -> Redirect
 
 
 @app.post("/visual/schedules/{schedule_id}/delete", name="visual_schedule_delete")
-async def visual_schedule_delete(request: Request, schedule_id: int) -> RedirectResponse:
+async def visual_schedule_delete(request: Request, schedule_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     form = await require_visual_admin(request)
@@ -2995,7 +2986,7 @@ async def visual_schedule_delete(request: Request, schedule_id: int) -> Redirect
 
 
 @app.get("/visual/assets", response_class=HTMLResponse, name="visual_assets")
-async def visual_assets_page(request: Request, asset_type: str = "", archived: bool = False) -> HTMLResponse:
+async def visual_assets_page(request: Request, asset_type: str = "", archived: bool = False) -> Response:
     if redirect := login_redirect(request):
         return redirect
     visual_feature = feature_snapshot(FEATURES_BY_KEY["visual"])
@@ -3026,7 +3017,7 @@ async def visual_asset_upload_page(
     template_key: str = "",
     slot_key: str = "",
     replace_asset_id: int = 0,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     visual_feature = feature_snapshot(FEATURES_BY_KEY["visual"])
@@ -3144,7 +3135,7 @@ async def visual_asset_upload_save(request: Request) -> Response:
 
 
 @app.get("/visual/assets/{asset_id}", response_class=HTMLResponse, name="visual_asset_detail")
-async def visual_asset_detail(request: Request, asset_id: int) -> HTMLResponse:
+async def visual_asset_detail(request: Request, asset_id: DatabaseID) -> Response:
     if redirect := login_redirect(request):
         return redirect
     asset = get_asset(asset_id)
@@ -3164,7 +3155,7 @@ async def visual_asset_detail(request: Request, asset_id: int) -> HTMLResponse:
 
 
 @app.get("/visual/assets/{asset_id}/image", name="visual_asset_image")
-async def visual_asset_image(request: Request, asset_id: int, thumbnail: bool = False, download: bool = False) -> Response:
+async def visual_asset_image(request: Request, asset_id: DatabaseID, thumbnail: bool = False, download: bool = False) -> Response:
     if redirect := login_redirect(request):
         return redirect
     asset = get_asset(asset_id)
@@ -3192,7 +3183,7 @@ async def visual_asset_image(request: Request, asset_id: int, thumbnail: bool = 
 
 
 @app.post("/visual/assets/{asset_id}/rename", name="visual_asset_rename")
-async def visual_asset_rename(request: Request, asset_id: int) -> RedirectResponse:
+async def visual_asset_rename(request: Request, asset_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     form = await require_visual_admin(request)
@@ -3204,7 +3195,7 @@ async def visual_asset_rename(request: Request, asset_id: int) -> RedirectRespon
 
 
 @app.post("/visual/assets/{asset_id}/archive", name="visual_asset_archive")
-async def visual_asset_archive(request: Request, asset_id: int) -> RedirectResponse:
+async def visual_asset_archive(request: Request, asset_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3218,7 +3209,7 @@ async def visual_asset_archive(request: Request, asset_id: int) -> RedirectRespo
 
 
 @app.post("/visual/assets/{asset_id}/restore", name="visual_asset_restore")
-async def visual_asset_restore(request: Request, asset_id: int) -> RedirectResponse:
+async def visual_asset_restore(request: Request, asset_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3228,7 +3219,7 @@ async def visual_asset_restore(request: Request, asset_id: int) -> RedirectRespo
 
 
 @app.post("/visual/assets/{asset_id}/delete", name="visual_asset_delete")
-async def visual_asset_delete(request: Request, asset_id: int) -> RedirectResponse:
+async def visual_asset_delete(request: Request, asset_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3246,7 +3237,7 @@ async def visual_asset_delete(request: Request, asset_id: int) -> RedirectRespon
 
 
 @app.get("/visual/themes", response_class=HTMLResponse, name="visual_themes")
-async def visual_themes_page(request: Request, archived: bool = False) -> HTMLResponse:
+async def visual_themes_page(request: Request, archived: bool = False) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3264,7 +3255,7 @@ async def visual_themes_page(request: Request, archived: bool = False) -> HTMLRe
 
 
 @app.get("/visual/themes/new", response_class=HTMLResponse, name="visual_theme_new")
-async def visual_theme_new(request: Request) -> HTMLResponse:
+async def visual_theme_new(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3275,7 +3266,7 @@ async def visual_theme_new(request: Request) -> HTMLResponse:
 
 
 @app.get("/visual/themes/{theme_id}", response_class=HTMLResponse, name="visual_theme_edit")
-async def visual_theme_edit(request: Request, theme_id: int) -> HTMLResponse:
+async def visual_theme_edit(request: Request, theme_id: DatabaseID) -> Response:
     if redirect := login_redirect(request):
         return redirect
     theme = get_theme(theme_id)
@@ -3321,7 +3312,7 @@ async def visual_theme_save(request: Request) -> Response:
 
 
 @app.post("/visual/themes/{theme_id}/default", name="visual_theme_default")
-async def visual_theme_default(request: Request, theme_id: int) -> RedirectResponse:
+async def visual_theme_default(request: Request, theme_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3335,7 +3326,7 @@ async def visual_theme_default(request: Request, theme_id: int) -> RedirectRespo
 
 
 @app.post("/visual/themes/{theme_id}/duplicate", name="visual_theme_duplicate")
-async def visual_theme_duplicate(request: Request, theme_id: int) -> RedirectResponse:
+async def visual_theme_duplicate(request: Request, theme_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3349,7 +3340,7 @@ async def visual_theme_duplicate(request: Request, theme_id: int) -> RedirectRes
 
 
 @app.post("/visual/themes/{theme_id}/archive", name="visual_theme_archive")
-async def visual_theme_archive(request: Request, theme_id: int) -> RedirectResponse:
+async def visual_theme_archive(request: Request, theme_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3363,7 +3354,7 @@ async def visual_theme_archive(request: Request, theme_id: int) -> RedirectRespo
 
 
 @app.post("/visual/themes/{theme_id}/restore", name="visual_theme_restore")
-async def visual_theme_restore(request: Request, theme_id: int) -> RedirectResponse:
+async def visual_theme_restore(request: Request, theme_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3377,7 +3368,7 @@ async def visual_theme_restore(request: Request, theme_id: int) -> RedirectRespo
 
 
 @app.post("/visual/themes/{theme_id}/delete", name="visual_theme_delete")
-async def visual_theme_delete(request: Request, theme_id: int) -> RedirectResponse:
+async def visual_theme_delete(request: Request, theme_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_visual_admin(request)
@@ -3391,7 +3382,7 @@ async def visual_theme_delete(request: Request, theme_id: int) -> RedirectRespon
 
 
 @app.get("/visual/global", response_class=HTMLResponse, name="visual_globals")
-async def visual_globals_page(request: Request) -> HTMLResponse:
+async def visual_globals_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3463,7 +3454,7 @@ async def visual_globals_publish(request: Request) -> RedirectResponse:
 
 
 @app.get("/visual/reference", response_class=HTMLResponse, name="visual_size_reference")
-async def visual_size_reference(request: Request) -> HTMLResponse:
+async def visual_size_reference(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3474,7 +3465,7 @@ async def visual_size_reference(request: Request) -> HTMLResponse:
 
 
 @app.get("/visual/export", name="visual_export")
-async def visual_export(request: Request, template_key: str = "") -> JSONResponse:
+async def visual_export(request: Request, template_key: str = "") -> Response:
     if redirect := login_redirect(request):
         return redirect
     document = export_configuration(template_key or None)
@@ -3507,7 +3498,7 @@ async def api_visual_templates(request: Request) -> JSONResponse:
 
 
 @app.get("/settings", response_class=HTMLResponse, name="settings")
-async def settings(request: Request) -> HTMLResponse:
+async def settings(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3527,7 +3518,7 @@ async def settings(request: Request) -> HTMLResponse:
 
 
 @app.get("/settings/permissions", response_class=HTMLResponse, name="settings_permissions")
-async def settings_permissions(request: Request) -> HTMLResponse:
+async def settings_permissions(request: Request) -> Response:
     return RedirectResponse(
         url=request.url_for("settings_access"),
         status_code=status.HTTP_303_SEE_OTHER,
@@ -3535,7 +3526,7 @@ async def settings_permissions(request: Request) -> HTMLResponse:
 
 
 @app.get("/settings/discord", response_class=HTMLResponse, name="settings_discord")
-async def settings_discord(request: Request) -> HTMLResponse:
+async def settings_discord(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3552,7 +3543,7 @@ async def settings_discord(request: Request) -> HTMLResponse:
 
 
 @app.get("/settings/access", response_class=HTMLResponse, name="settings_access")
-async def settings_access(request: Request) -> HTMLResponse:
+async def settings_access(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -3612,7 +3603,7 @@ async def access_role_save(request: Request) -> RedirectResponse:
             role_id=role_id,
             name=str(form.get("name", "")),
             description=str(form.get("description", "")),
-            permissions=form.getlist("permissions"),
+            permissions=[str(value) for value in form.getlist("permissions")],
             changed_by=dashboard_user_label(request),
             manageable_role_ids=scope["manageable_role_ids"],
             allowed_permissions=scope["allowed_permissions"],
@@ -3652,7 +3643,7 @@ async def access_mapping_save(request: Request) -> RedirectResponse:
     name="access_mapping_remove",
 )
 async def access_mapping_remove(
-    request: Request, discord_role_id: str, dashboard_role_id: int,
+    request: Request, discord_role_id: str, dashboard_role_id: DatabaseID,
 ) -> RedirectResponse:
     await require_action_csrf(request)
     try:
@@ -3670,7 +3661,7 @@ async def access_mapping_remove(
 
 
 @app.post("/settings/access/users/{user_id}/role", name="access_user_role")
-async def access_user_role(request: Request, user_id: int) -> RedirectResponse:
+async def access_user_role(request: Request, user_id: DatabaseID) -> RedirectResponse:
     await require_action_csrf(request)
     form = await request.form()
     try:
@@ -3692,7 +3683,7 @@ async def access_user_role(request: Request, user_id: int) -> RedirectResponse:
 
 
 @app.post("/settings/access/users/{user_id}/status", name="access_user_status")
-async def access_user_status(request: Request, user_id: int) -> RedirectResponse:
+async def access_user_status(request: Request, user_id: DatabaseID) -> RedirectResponse:
     await require_action_csrf(request)
     form = await request.form()
     try:
@@ -3710,7 +3701,7 @@ async def access_user_status(request: Request, user_id: int) -> RedirectResponse
 
 
 @app.post("/settings/access/users/{user_id}/permission", name="access_user_permission")
-async def access_user_permission(request: Request, user_id: int) -> RedirectResponse:
+async def access_user_permission(request: Request, user_id: DatabaseID) -> RedirectResponse:
     await require_action_csrf(request)
     form = await request.form()
     try:
@@ -3729,7 +3720,7 @@ async def access_user_permission(request: Request, user_id: int) -> RedirectResp
 
 
 @app.get("/settings/audit", response_class=HTMLResponse, name="settings_audit")
-async def settings_audit(request: Request) -> HTMLResponse:
+async def settings_audit(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     action = request.query_params.get("action", "").strip()
@@ -3771,7 +3762,7 @@ async def refresh_discord_metadata(request: Request) -> RedirectResponse:
 
 
 @app.get("/settings/advanced", response_class=HTMLResponse, name="settings_advanced")
-async def settings_advanced(request: Request) -> HTMLResponse:
+async def settings_advanced(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     advanced_settings = [
@@ -3807,7 +3798,7 @@ async def settings_advanced(request: Request) -> HTMLResponse:
 
 
 @app.get("/settings/features", response_class=HTMLResponse, name="settings_features")
-async def settings_features(request: Request) -> HTMLResponse:
+async def settings_features(request: Request) -> Response:
     return RedirectResponse(
         url=request.url_for("features_page"),
         status_code=status.HTTP_303_SEE_OTHER,
@@ -3815,7 +3806,7 @@ async def settings_features(request: Request) -> HTMLResponse:
 
 
 @app.get("/features", response_class=HTMLResponse, name="features_page")
-async def features_page(request: Request) -> HTMLResponse:
+async def features_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     features = [
@@ -3837,7 +3828,7 @@ async def features_page(request: Request) -> HTMLResponse:
 
 
 @app.get("/features/{feature_key}", response_class=HTMLResponse, name="feature_detail")
-async def feature_detail(request: Request, feature_key: str) -> HTMLResponse:
+async def feature_detail(request: Request, feature_key: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     definition = FEATURES_BY_KEY.get(feature_key)
@@ -3951,7 +3942,7 @@ async def update_setting(request: Request) -> RedirectResponse:
 
 
 @app.get("/operations", response_class=HTMLResponse, name="operations_page")
-async def operations_page(request: Request) -> HTMLResponse:
+async def operations_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     message = request.session.pop("operations_message", None)
@@ -3996,7 +3987,7 @@ def reminders_redirect(request: Request, reminder_id: int | None = None) -> Redi
 
 
 @app.get("/operations/reminders", response_class=HTMLResponse, name="reminders_page")
-async def reminders_page(request: Request) -> HTMLResponse:
+async def reminders_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     filters = {
@@ -4010,7 +4001,7 @@ async def reminders_page(request: Request) -> HTMLResponse:
         "date_to": request.query_params.get("date_to", "").strip(),
     }
     try:
-        reminders = list_dashboard_reminders(**filters)
+        reminders = list_dashboard_reminders(limit=100, **filters)
         overview = dashboard_reminder_overview(**filters)
     except (OSError, sqlite3.Error, ValueError) as exc:
         reminders = []
@@ -4041,7 +4032,7 @@ async def reminders_page(request: Request) -> HTMLResponse:
     response_class=HTMLResponse,
     name="reminders_detail",
 )
-async def reminders_detail(request: Request, reminder_id: int) -> HTMLResponse:
+async def reminders_detail(request: Request, reminder_id: DatabaseID) -> Response:
     if redirect := login_redirect(request):
         return redirect
     detail = dashboard_reminder_detail(
@@ -4069,7 +4060,7 @@ async def reminders_detail(request: Request, reminder_id: int) -> HTMLResponse:
 
 
 @app.post("/operations/reminders/{reminder_id}/action", name="reminders_action")
-async def reminders_action(request: Request, reminder_id: int) -> RedirectResponse:
+async def reminders_action(request: Request, reminder_id: DatabaseID) -> RedirectResponse:
     if redirect := login_redirect(request):
         return redirect
     await require_action_csrf(request)
@@ -4225,7 +4216,7 @@ def analytics_context(
 async def analytics_page(
     request: Request,
     range: str = "30d",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, limit = analytics_parameters(range, 25)
@@ -4246,7 +4237,7 @@ async def analytics_page(
 async def analytics_exports(
     request: Request,
     range: str = "30d",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, limit = analytics_parameters(range, 25)
@@ -4309,7 +4300,7 @@ async def analytics_exports(
 async def analytics_activity(
     request: Request,
     range: str = "30d",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, limit = analytics_parameters(range, 25)
@@ -4335,7 +4326,7 @@ async def analytics_channels(
     request: Request,
     range: str = "30d",
     limit: int = 25,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, safe_limit = analytics_parameters(range, limit)
@@ -4361,7 +4352,7 @@ async def analytics_members(
     request: Request,
     range: str = "30d",
     limit: int = 25,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, safe_limit = analytics_parameters(range, limit)
@@ -4387,7 +4378,7 @@ async def analytics_voice(
     request: Request,
     range: str = "30d",
     limit: int = 25,
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, safe_limit = analytics_parameters(range, limit)
@@ -4412,7 +4403,7 @@ async def analytics_voice(
 async def analytics_heatmap(
     request: Request,
     range: str = "30d",
-) -> HTMLResponse:
+) -> Response:
     if redirect := login_redirect(request):
         return redirect
     range_key, limit = analytics_parameters(range, 25, heatmap=True)
@@ -4451,7 +4442,7 @@ async def analytics_export(
 
 
 @app.get("/knowledge", response_class=HTMLResponse, name="knowledge_page")
-async def knowledge_page(request: Request) -> HTMLResponse:
+async def knowledge_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     summary = knowledge_sources_summary()
@@ -4511,7 +4502,7 @@ async def knowledge_edit_settings_legacy(request: Request, doc_key: str) -> Redi
     response_class=HTMLResponse,
     name="knowledge_detail",
 )
-async def knowledge_detail(request: Request, doc_key: str) -> HTMLResponse:
+async def knowledge_detail(request: Request, doc_key: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     document = knowledge_document_or_error(doc_key)
@@ -4533,7 +4524,7 @@ async def knowledge_detail(request: Request, doc_key: str) -> HTMLResponse:
     response_class=HTMLResponse,
     name="knowledge_preview",
 )
-async def knowledge_preview(request: Request, doc_key: str) -> HTMLResponse:
+async def knowledge_preview(request: Request, doc_key: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     document = knowledge_document_or_error(doc_key)
@@ -4553,7 +4544,7 @@ async def knowledge_preview(request: Request, doc_key: str) -> HTMLResponse:
     response_class=HTMLResponse,
     name="knowledge_edit",
 )
-async def knowledge_edit(request: Request, doc_key: str) -> HTMLResponse:
+async def knowledge_edit(request: Request, doc_key: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     document = knowledge_document_or_error(doc_key)
@@ -4650,7 +4641,7 @@ async def stats_legacy(request: Request) -> RedirectResponse:
 
 
 @app.get("/analytics/stats", response_class=HTMLResponse, name="stats_page")
-async def stats_page(request: Request) -> HTMLResponse:
+async def stats_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -4674,7 +4665,7 @@ async def stats_detail_legacy(request: Request, stat_id: str) -> RedirectRespons
 
 
 @app.get("/analytics/stats/{stat_id}", response_class=HTMLResponse, name="stats_detail")
-async def stats_detail(request: Request, stat_id: str) -> HTMLResponse:
+async def stats_detail(request: Request, stat_id: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     try:
@@ -4705,7 +4696,7 @@ async def stats_edit_legacy(request: Request, stat_id: str) -> RedirectResponse:
 
 
 @app.get("/analytics/stats/{stat_id}/edit", response_class=HTMLResponse, name="stats_edit")
-async def stats_edit(request: Request, stat_id: str) -> HTMLResponse:
+async def stats_edit(request: Request, stat_id: str) -> Response:
     if redirect := login_redirect(request):
         return redirect
     try:
@@ -4874,7 +4865,7 @@ async def backup_active_database(request: Request) -> RedirectResponse:
 
 
 @app.get("/bank", response_class=HTMLResponse, name="bank")
-async def bank(request: Request) -> HTMLResponse:
+async def bank(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -4897,7 +4888,7 @@ async def imports_legacy(request: Request) -> RedirectResponse:
 
 
 @app.get("/settings/imports", response_class=HTMLResponse, name="imports")
-async def imports(request: Request) -> HTMLResponse:
+async def imports(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return templates.TemplateResponse(
@@ -4912,35 +4903,35 @@ async def imports(request: Request) -> HTMLResponse:
 
 
 @app.get("/api/discord/roles", response_class=JSONResponse)
-async def api_discord_roles(request: Request) -> JSONResponse:
+async def api_discord_roles(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return JSONResponse(roles_metadata())
 
 
 @app.get("/api/discord/channels", response_class=JSONResponse)
-async def api_discord_channels(request: Request) -> JSONResponse:
+async def api_discord_channels(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return JSONResponse(channels_metadata())
 
 
 @app.get("/api/discord/categories", response_class=JSONResponse)
-async def api_discord_categories(request: Request) -> JSONResponse:
+async def api_discord_categories(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return JSONResponse(categories_metadata())
 
 
 @app.get("/api/discord/emojis", response_class=JSONResponse)
-async def api_discord_emojis(request: Request) -> JSONResponse:
+async def api_discord_emojis(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return JSONResponse(emojis_metadata())
 
 
 @app.get("/api/discord/guild-structure", response_class=JSONResponse)
-async def api_discord_guild_structure(request: Request) -> JSONResponse:
+async def api_discord_guild_structure(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     return JSONResponse(guild_structure())
@@ -4974,11 +4965,8 @@ async def health() -> JSONResponse:
 
 # Event Drops uses the same authentication, CSRF, templates and audit middleware.
 install_event_drop_routes(app, templates, template_context)
-from dashboard.scouts_routes import install_scout_routes
 install_scout_routes(app, templates, template_context)
-from dashboard.automations_routes import install_automation_routes
 install_automation_routes(app, templates, template_context)
-from dashboard.member_verification_routes import install_member_verification_routes
 install_member_verification_routes(app, templates, template_context)
 
 

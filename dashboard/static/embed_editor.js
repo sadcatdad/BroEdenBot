@@ -64,10 +64,9 @@
   async function loadServerEmojis() {
     setEmojiPickerStatus("Loading custom server emojis…");
     try {
-      const response = await fetch("/api/discord/emojis", { headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json();
-      serverEmojiChoices = (Array.isArray(payload) ? payload : []).filter((emoji) => (
+      const payload = await dashboardJSON("/api/discord/emojis");
+      if (!Array.isArray(payload)) throw new Error("Invalid emoji list");
+      serverEmojiChoices = payload.filter((emoji) => (
         /^\d{17,20}$/.test(String(emoji.id || ""))
         && /^[A-Za-z0-9_]+$/.test(String(emoji.name || ""))
         && emoji.available !== false

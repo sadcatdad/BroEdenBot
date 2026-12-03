@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import asyncio
 import io
 import logging
@@ -16,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import discord
 from discord.ext import commands, tasks
 
+from utils.bot import DatabaseBot
 from utils.ranked_graphic import (
     RankedGraphicItem,
     RankedGraphicSection,
@@ -115,7 +117,7 @@ def _response_text(message: discord.Message) -> str:
 class DisboardBumps(commands.Cog):
     managed_leaderboard_name = BUMP_LEADERBOARD_NAME
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: DatabaseBot) -> None:
         self.bot = bot
 
     async def cog_load(self) -> None:
@@ -226,7 +228,7 @@ class DisboardBumps(commands.Cog):
         """
         return None
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.weekly_publisher.cancel()
         self.reminder_worker.cancel()
 
@@ -299,7 +301,7 @@ class DisboardBumps(commands.Cog):
                 template_payload = None
         if not template_payload:
             view = self._prompt_view(response_id)
-        reply_kwargs = {
+        reply_kwargs: dict[str, Any] = {
             "mention_author": False,
             "view": view,
             "allowed_mentions": discord.AllowedMentions(
@@ -312,14 +314,14 @@ class DisboardBumps(commands.Cog):
             reply_kwargs["embeds"] = embeds
         try:
             prompt = await message.reply(
-                content or None,
+                content or "",
                 **reply_kwargs,
             )
         except (discord.Forbidden, discord.HTTPException) as exc:
             logger.warning(
                 "Could not publish bump response guild_id=%s member_id=%s "
                 "response_id=%s error=%s",
-                message.guild.id,
+                member.guild.id,
                 member.id,
                 message.id,
                 type(exc).__name__,
@@ -428,7 +430,7 @@ class DisboardBumps(commands.Cog):
 
     async def _process_bump(self, message: discord.Message) -> bool:
         member, interaction_id = await self._verified_bump(message)
-        if member is None:
+        if member is None or message.guild is None:
             return False
         points = max(1, get_int_setting("BUMP_POINTS_PER_SUCCESS", 1000))
         configured_role_id = _configured_id("BUMP_REWARD_ROLE_ID")
@@ -483,7 +485,7 @@ class DisboardBumps(commands.Cog):
         await self._supersede_old_reminders()
         await self.bot.db.commit()
         leaderboard_cog = self.bot.get_cog("Leaderboards")
-        if leaderboard_cog is not None:
+        if leaderboard_cog is not None and hasattr(leaderboard_cog, "_reconcile_member_milestones"):
             await leaderboard_cog._reconcile_member_milestones(
                 message.guild,
                 member,
@@ -502,7 +504,7 @@ class DisboardBumps(commands.Cog):
         if role_error:
             logger.warning(
                 "Bump reward role failed guild_id=%s member_id=%s response_id=%s error=%s",
-                message.guild.id,
+                member.guild.id,
                 member.id,
                 message.id,
                 role_error,
@@ -511,7 +513,7 @@ class DisboardBumps(commands.Cog):
             logger.info(
                 "DISBOARD bump rewarded guild_id=%s member_id=%s response_id=%s "
                 "points=%s role_status=%s",
-                message.guild.id,
+                member.guild.id,
                 member.id,
                 message.id,
                 points,
@@ -532,7 +534,7 @@ class DisboardBumps(commands.Cog):
         )
         await self.bot.db.commit()
         leaderboard_cog = self.bot.get_cog("Leaderboards")
-        if leaderboard_cog is not None:
+        if leaderboard_cog is not None and hasattr(leaderboard_cog, "_reconcile_member_milestones"):
             await leaderboard_cog._reconcile_member_milestones(
                 member.guild,
                 member,
@@ -823,7 +825,7 @@ class DisboardBumps(commands.Cog):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         parts = custom_id.split("|")
         if (
@@ -1132,6 +1134,10 @@ class DisboardBumps(commands.Cog):
                         str(response_id), attempt_count, type(exc).__name__, retryable=True,
                     )
                     continue
+            send = getattr(channel, "send", None)
+            if send is None:
+                await self._retry_or_fail_reminder(str(response_id), attempt_count, "Channel cannot receive messages.", retryable=False)
+                continue
             role_id = _configured_id("BUMP_PING_ROLE_ID")
             role = guild.get_role(role_id) if role_id else None
             if role is None:
@@ -1180,7 +1186,7 @@ class DisboardBumps(commands.Cog):
             if not sending:
                 continue
             try:
-                reminder_message = await channel.send(
+                reminder_message = await send(
                     content or None,
                     embeds=embeds,
                     view=view,
@@ -1274,7 +1280,10 @@ class DisboardBumps(commands.Cog):
             return
         try:
             file, view = await self._graphic_page(guild)
-            await channel.send(file=file, view=view)
+            send = getattr(channel, "send", None)
+            if send is None:
+                return
+            await send(file=file, view=view)
         except (discord.Forbidden, discord.HTTPException):
             return
         await self.bot.db.execute(
@@ -1307,5 +1316,5 @@ class DisboardBumps(commands.Cog):
         await self.bot.wait_until_ready()
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(DisboardBumps(bot))

@@ -6,7 +6,7 @@ import datetime as dt
 import hashlib
 import re
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 
 from utils.privacy import redact_sensitive_text
 
@@ -152,8 +152,8 @@ def parse_timestamp(value: object) -> Optional[dt.datetime]:
                 break
             except ValueError:
                 continue
-        if parsed is None:
-            return None
+    if parsed is None:
+        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
@@ -282,7 +282,7 @@ def source_label(value: object) -> str:
     return "Live Discord" if value == "live_discord" else "Imported CSV"
 
 
-def source_summary(rows: Iterable[object]) -> str:
+def source_summary(rows: Iterable[Any]) -> str:
     grouped: dict[tuple[str, str], list[str]] = {}
     for row in rows:
         channel = str(row["channel_name"] or "unknown-channel")

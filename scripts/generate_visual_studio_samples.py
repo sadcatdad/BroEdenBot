@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import argparse
 import json
 import os
@@ -41,14 +42,14 @@ def main() -> None:
     from utils.visual_studio.repository import initialize_visual_studio_schema
 
     initialize_visual_studio_schema()
-    manifest = {
+    manifest: dict[str, Any] = {
         "schema": "broeden.visual-content-studio.samples",
         "database": str(database),
         "templates": [],
     }
     started = time.perf_counter()
     for definition in REGISTRY.all():
-        record = {
+        record: dict[str, Any] = {
             "template_key": definition.key,
             "canvas": [definition.width, definition.height],
             "samples": [],

@@ -37,11 +37,11 @@ class DiscordObjectPicker extends HTMLElement {
   }
 
   async loadObjects() {
+    this.loaded = false;
     this.setStatus("Loading live Discord metadata…");
+    this.querySelector(".discord-picker-status").classList.add("loading-placeholder");
     try {
-      const response = await fetch(this.endpoint, { credentials: "same-origin" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      this.applyData(await response.json());
+      this.applyData(await dashboardJSON(this.endpoint));
       this.error = "";
     } catch (_error) {
       this.error = "Could not load live Discord roles/channels. Check bot guild access and required intents.";
@@ -49,6 +49,7 @@ class DiscordObjectPicker extends HTMLElement {
       this.groups = [];
     }
     this.loaded = true;
+    this.querySelector(".discord-picker-status").classList.remove("loading-placeholder");
     this.draw();
   }
 
@@ -93,7 +94,7 @@ class DiscordObjectPicker extends HTMLElement {
         </label>
         <button type="button" class="button secondary picker-browse"></button>
       </div>
-      <div class="discord-picker-status muted">Loading live Discord metadata…</div>
+      <div class="discord-picker-status muted" role="status">Loading live Discord metadata…</div>
       <div class="discord-picker-panel" hidden>
         <div class="discord-picker-options"></div>
       </div>
@@ -127,8 +128,15 @@ class DiscordObjectPicker extends HTMLElement {
     const options = this.querySelector(".discord-picker-options");
     if (!status || !panel || !options) return;
 
+    if (!this.loaded) return;
     if (this.error) {
       status.innerHTML = `<div class="alert error">${this.escape(this.error)}</div>`;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "button secondary small";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => this.loadObjects());
+      status.append(retry);
       panel.hidden = true;
       options.innerHTML = "";
       this.drawMissing();

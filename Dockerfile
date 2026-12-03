@@ -14,8 +14,8 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-RUN chmod +x scripts/railway_start.sh
+RUN chmod +x scripts/container_start.sh
 
 EXPOSE 3000
 
-CMD ["/app/scripts/railway_start.sh"]
+CMD ["/app/scripts/container_start.sh"]

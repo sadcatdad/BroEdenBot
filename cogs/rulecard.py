@@ -112,7 +112,8 @@ class RulecardDraftView(discord.ui.View):
             return
         self._posted = True
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         await interaction.edit_original_response(
             content="Rule reminder posted.",
             view=self,
@@ -141,7 +142,8 @@ class RulecardDraftView(discord.ui.View):
         button: discord.ui.Button,
     ) -> None:
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         await interaction.response.edit_message(
             content="Rule reminder draft discarded.",
             view=self,

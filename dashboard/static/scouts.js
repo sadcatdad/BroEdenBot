@@ -17,18 +17,27 @@
     let timer, controller;
     input.addEventListener('input', () => {
       clearTimeout(timer);
+      controller?.abort();
+      controller = new AbortController();
+      const signal = controller.signal;
+      const status = input.parentElement.querySelector('[data-record-search-status]');
       timer = setTimeout(async () => {
-        if (controller) controller.abort();
-        controller = new AbortController();
         const select = input.parentElement.querySelector('[data-record-select]');
+        status.textContent = 'Searching records…';
         try {
-          const response = await fetch('/scouts/api/records?q=' + encodeURIComponent(input.value), {signal: controller.signal, credentials: 'same-origin'});
-          if (!response.ok) return;
-          const rows = await response.json(), old = select.selectedOptions[0];
+          const rows = await dashboardJSON('/scouts/api/records?q=' + encodeURIComponent(input.value), {signal});
+          if (signal.aborted) return;
+          if (!Array.isArray(rows) || !rows.every(row => typeof row?.name === 'string' && typeof row.value === 'string')) {
+            throw new Error('Invalid record list');
+          }
+          const old = select.selectedOptions[0];
           select.replaceChildren(new Option('New standalone entry', ''));
           if (old && old.value && !rows.some(r => r.value === old.value)) select.add(new Option(old.textContent, old.value, true, true));
           rows.forEach(row => select.add(new Option(row.name, row.value, false, old && old.value === row.value)));
-        } catch (error) { /* Keep the existing selection when connectivity changes. */ }
+          status.textContent = rows.length ? '' : 'No matching records.';
+        } catch (error) {
+          if (!signal.aborted) status.textContent = 'Could not search records. Your selection is saved in this form. Edit the search to try again.';
+        }
       }, 300);
     });
   });

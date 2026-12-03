@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 import aiosqlite
+from utils.sqlite import BufferedSQLiteConnection
 from google import genai
 from google.genai import errors, types
 
@@ -49,7 +50,7 @@ FUTURE_TASK_TYPES = {
 
 _COOLDOWNS: dict[tuple[str, str], float] = {}
 _COOLDOWN_LOCK = asyncio.Lock()
-_BUDGET_STATES = weakref.WeakKeyDictionary()
+_BUDGET_STATES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[asyncio.Lock, dict[int, float]]] = weakref.WeakKeyDictionary()
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,7 @@ def select_ai_model(
     return model or "gemini-2.5-flash", tier
 
 
-async def initialize_ai_usage_schema(connection: aiosqlite.Connection) -> None:
+async def initialize_ai_usage_schema(connection: aiosqlite.Connection | BufferedSQLiteConnection) -> None:
     await connection.execute(
         """
         CREATE TABLE IF NOT EXISTS ai_usage_logs (
@@ -157,7 +158,7 @@ async def initialize_ai_usage_schema(connection: aiosqlite.Connection) -> None:
     await connection.commit()
 
 
-async def get_daily_ai_usage_usd(connection: aiosqlite.Connection) -> float:
+async def get_daily_ai_usage_usd(connection: aiosqlite.Connection | BufferedSQLiteConnection) -> float:
     cursor = await connection.execute(
         """
         SELECT COALESCE(SUM(estimated_cost_usd), 0)
@@ -173,7 +174,7 @@ async def get_daily_ai_usage_usd(connection: aiosqlite.Connection) -> float:
     return float(row[0] or 0) if row else 0.0
 
 
-async def get_monthly_ai_usage_usd(connection: aiosqlite.Connection) -> float:
+async def get_monthly_ai_usage_usd(connection: aiosqlite.Connection | BufferedSQLiteConnection) -> float:
     cursor = await connection.execute(
         """
         SELECT COALESCE(SUM(estimated_cost_usd), 0)
@@ -367,7 +368,7 @@ def _failure_kind(exc: Exception) -> Optional[str]:
     # raw provider exceptions: they can contain prompts or credentials.
     if isinstance(exc, errors.APIError):
         return {400: "invalid_request", 401: "authentication", 403: "authentication",
-                404: "model_not_found", 429: "rate_limited"}.get(getattr(exc, "code", None))
+                404: "model_not_found", 429: "rate_limited"}.get(getattr(exc, "code", 0))
     if isinstance(exc, (ValueError, TypeError, ImportError)):
         return "client_configuration"
     return None

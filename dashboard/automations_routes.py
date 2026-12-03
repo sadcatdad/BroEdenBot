@@ -8,10 +8,10 @@ from datetime import datetime, timezone
 import json
 import os
 import time
-from typing import Annotated, Literal, Optional
+from typing import Literal, Optional
 
 import httpx
-from fastapi import HTTPException, Path, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import Field, ValidationError
 
@@ -22,8 +22,10 @@ from automations.models import (
     MEMBER_CHANGES, MESSAGE_TRIGGERS, NEGATIVE_CONDITIONS, PRESENCES,
     TEMPLATE_KEYS, TRIGGERS, VOICE_CHANGES, DryRun, Revision, Rule, RuleUpdate, SimulatedUser, StrictModel, Toggle,
 )
-from automations.storage import MissingRule, RevisionConflict, Store, configured_guild
+from automations.storage import MissingRule, RevisionConflict, Store, StoredRule, configured_guild
+from dashboard.security import DatabaseID
 from dashboard.auth import csrf_is_valid, current_permissions, current_user, has_permission
+from dashboard.formatting import friendly_datetime
 from dashboard.features import FEATURES_BY_KEY, feature_is_enabled
 from dashboard.rbac import permissions_for_discord_member, record_audit
 from utils import ai_service
@@ -31,7 +33,7 @@ from utils.ai_config import get_ai_config
 from utils.discord_metadata import initialize_discord_metadata_schema
 from utils.scout_access import fetch_member
 
-RULE_ID = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
 MAX_BODY = 512 * 1024
 
 
@@ -102,6 +104,10 @@ Embed fields are title, description, integer color, footer, and fields (name, va
 Supported trigger, condition and action metadata (condition entries are label, value type,
 takes user target; action entries are label, required fields, optional fields):
 """ + json.dumps(EDITOR, separators=(",", ":"))
+
+
+def dashboard_rule(row: StoredRule) -> dict:
+    return {**row.public(), "last_triggered_label": friendly_datetime(row.last_triggered_at)}
 
 
 def validation_errors(exc):
@@ -266,7 +272,7 @@ def install_automation_routes(app, templates, context):
     async def listing(request: Request, archived: bool = False):
         async with session(request) as (store, guild, _, _):
             rules = await store.list(guild, archive=archived)
-            return {"rules": [row.public() for row in rules], "editor": EDITOR, "discord": await metadata(store, guild)}
+            return {"rules": [dashboard_rule(row) for row in rules], "editor": EDITOR, "discord": await metadata(store, guild)}
 
     @app.post("/api/automations")
     async def create(request: Request):
@@ -274,7 +280,7 @@ def install_automation_routes(app, templates, context):
             rule = await json_body(request, Rule)
             result = await store.create(guild, rule, actor_label(user))
             await audit(user, "create", result.id)
-            return JSONResponse(result.public(), status_code=201)
+            return JSONResponse(dashboard_rule(result), status_code=201)
 
     @app.post("/api/automations/validate")
     async def validate(request: Request):
@@ -337,46 +343,56 @@ def install_automation_routes(app, templates, context):
         if len(query) < 2:
             raise HTTPException(422, "Enter at least two characters.")
         rows = await search_members(guild, query)
-        return {"members": [simulate_member(member) for member in rows[:10]]}
+        try:
+            if not isinstance(rows, list):
+                raise ValueError("Invalid Discord member list")
+            return {"members": [simulate_member(member) for member in rows[:10]]}
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            raise HTTPException(503, "Discord member search returned incomplete data. Try again or enter a user ID.") from None
 
     @app.get("/api/automations/{rule_id}")
-    async def detail(rule_id: RULE_ID, request: Request):
+    async def detail(rule_id: DatabaseID, request: Request):
         async with session(request) as (store, guild, _, _):
-            return (await store.get(guild, rule_id, archived=True)).public()
+            return dashboard_rule(await store.get(guild, rule_id, archived=True))
 
     @app.put("/api/automations/{rule_id}")
-    async def update(rule_id: RULE_ID, request: Request):
+    async def update(rule_id: DatabaseID, request: Request):
         async with session(request, manage=True) as (store, guild, user, _):
             values = await json_body(request, RuleUpdate)
             result = await store.update(guild, rule_id, values.revision, actor_label(user), rule=values.rule)
             await audit(user, "edit", result.id)
-            return result.public()
+            return dashboard_rule(result)
 
     @app.post("/api/automations/{rule_id}/toggle")
-    async def toggle(rule_id: RULE_ID, request: Request):
+    async def toggle(rule_id: DatabaseID, request: Request):
         async with session(request, manage=True) as (store, guild, user, _):
             values = await json_body(request, Toggle)
             if values.enabled and not module_enabled():
                 raise HTTPException(409, "Enable the automations module in the bot configuration first.")
             result = await store.update(guild, rule_id, values.revision, actor_label(user), enabled=values.enabled)
             await audit(user, "enable" if values.enabled else "disable", result.id)
-            return result.public()
+            return dashboard_rule(result)
 
     @app.delete("/api/automations/{rule_id}")
-    async def archive(rule_id: RULE_ID, request: Request):
+    async def archive(rule_id: DatabaseID, request: Request):
         async with session(request, manage=True) as (store, guild, user, _):
             values = await json_body(request, Archive)
             result = await store.update(guild, rule_id, values.revision, actor_label(user), archive=True)
             await audit(user, "archive", result.id)
-            return result.public()
+            return dashboard_rule(result)
 
     @app.get("/api/automations/{rule_id}/history")
-    async def history(rule_id: RULE_ID, request: Request):
+    async def history(rule_id: DatabaseID, request: Request):
         async with session(request) as (store, guild, _, _):
-            return await store.history(guild, rule_id)
+            history = await store.history(guild, rule_id)
+            for run in history["runs"]:
+                run["started_label"] = friendly_datetime(run["started_at"])
+            for revision in history["revisions"]:
+                revision["changed_label"] = friendly_datetime(revision["changed_at"])
+            return history
 
     @app.post("/api/automations/{rule_id}/test")
-    async def test(rule_id: RULE_ID, request: Request):
+    async def test(rule_id: DatabaseID, request: Request):
         async with session(request) as (store, guild, _, permissions):
             stored = await store.get(guild, rule_id)
             sample = await json_body(request, DryRun)

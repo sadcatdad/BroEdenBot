@@ -212,9 +212,9 @@ class KnowledgeSources(commands.Cog):
         self,
         payload: dict[str, object],
     ) -> tuple[bool, str]:
-        guild_id = int(payload.get("guild_id") or 0)
-        channel_id = int(payload.get("channel_id") or 0)
-        limit = max(1, min(int(payload.get("limit") or SYNC_LIMIT_DEFAULT), SYNC_LIMIT_MAX))
+        guild_id = int(str(payload.get("guild_id") or 0))
+        channel_id = int(str(payload.get("channel_id") or 0))
+        limit = max(1, min(int(str(payload.get("limit") or SYNC_LIMIT_DEFAULT)), SYNC_LIMIT_MAX))
         if guild_id <= 0 or channel_id <= 0:
             return False, "Knowledge source sync payload is missing guild or channel ID."
         source = await self._source_for_channel(guild_id, channel_id)

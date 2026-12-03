@@ -273,8 +273,9 @@ def get_activity_series(range_key: str = "30d") -> dict[str, Any]:
         ).fetchone()[0]
         selected_total = sum(int(row["message_count"] or 0) for row in daily)
         delta = None
-        days = RANGES[range_key][1]
-        if days is not None:
+        range_days = RANGES[range_key][1]
+        if range_days is not None:
+            days = range_days
             current_start = datetime.now(timezone.utc).date() - timedelta(days=days - 1)
             previous_start = current_start - timedelta(days=days)
             guild_sql, guild_params = _guild_filter()

@@ -14,6 +14,7 @@ from discord import app_commands
 from discord.ext import commands
 from PIL import Image
 
+from utils.bot import DatabaseBot, interaction_guild, interaction_guild_id
 from config import COLOR
 from utils.access import (
     configured_admin_role_ids,
@@ -100,6 +101,8 @@ def resolve_leaderboard_accent(
             palette = quantized.getpalette() or []
             candidates = []
             for count, color_index in quantized.getcolors() or []:
+                if not isinstance(color_index, int):
+                    continue
                 offset = color_index * 3
                 red, green, blue = palette[offset : offset + 3]
                 _, saturation, value = colorsys.rgb_to_hsv(
@@ -139,14 +142,14 @@ class LeaderboardSetupModal(discord.ui.Modal):
         self.editing = editing
         self.image_url = image_url
         self.image_data = image_data
-        self.description = discord.ui.TextInput(
+        self.description: discord.ui.TextInput["LeaderboardSetupModal"] = discord.ui.TextInput(
             label="Description",
             default=current_description[:MAX_LEADERBOARD_DESCRIPTION],
             style=discord.TextStyle.paragraph,
             required=False,
             max_length=MAX_LEADERBOARD_DESCRIPTION,
         )
-        self.accent = discord.ui.TextInput(
+        self.accent: discord.ui.TextInput["LeaderboardSetupModal"] = discord.ui.TextInput(
             label="Accent color",
             default=current_accent or "auto",
             placeholder="auto or #F97316",
@@ -193,7 +196,7 @@ class LeaderboardSetupModal(discord.ui.Modal):
                     (
                         f"Created by: {interaction.user.mention}\n"
                         f"Leaderboard: `{discord.utils.escape_markdown(self.leaderboard_name)}`\n"
-                        f"Channel: {interaction.channel.mention}"
+                        f"Channel: <#{interaction.channel_id}>"
                     ),
                 )
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -261,7 +264,7 @@ class Leaderboards(commands.Cog):
         parent=leaderboard,
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
 
     async def cog_load(self) -> None:
@@ -820,8 +823,11 @@ class Leaderboards(commands.Cog):
                 ephemeral=True,
             )
             return
+        if not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Current server membership is required.", ephemeral=True)
+            return
         role_error = self._role_management_error(
-            interaction.guild,
+            interaction_guild(interaction),
             interaction.user,
             role,
         )
@@ -872,7 +878,7 @@ class Leaderboards(commands.Cog):
             threshold,
             interaction.user.id,
         )
-        summary = await self._sync_milestones(interaction.guild, leaderboard)
+        summary = await self._sync_milestones(interaction_guild(interaction), leaderboard)
         await interaction.followup.send(
             embed=success_embed(
                 "Leaderboard role milestone created",
@@ -952,13 +958,13 @@ class Leaderboards(commands.Cog):
         if not await self._require_owner(interaction):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        rows = await self._milestone_rows(interaction.guild_id)
+        rows = await self._milestone_rows(interaction_guild_id(interaction))
         if not rows:
             description = "No leaderboard role milestones are configured."
         else:
             lines = []
             for _, leaderboard, role_id, threshold in rows[:50]:
-                role = interaction.guild.get_role(int(role_id))
+                role = interaction_guild(interaction).get_role(int(role_id))
                 role_text = role.mention if role else f"Deleted role `{role_id}`"
                 lines.append(
                     f"{role_text} — **{float(threshold):,g}** points in "
@@ -1002,7 +1008,7 @@ class Leaderboards(commands.Cog):
             )
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        summary = await self._sync_milestones(interaction.guild, leaderboard)
+        summary = await self._sync_milestones(interaction_guild(interaction), leaderboard)
         await interaction.followup.send(
             embed=success_embed(
                 "Leaderboard roles synchronized",
@@ -1147,7 +1153,7 @@ class Leaderboards(commands.Cog):
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         milestone_rows = await self._milestone_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             name,
         )
         cursor = await self.bot.db.execute(
@@ -1167,7 +1173,7 @@ class Leaderboards(commands.Cog):
             )
             await self.bot.db.commit()
             cleanup = await self._clear_milestone_roles(
-                interaction.guild,
+                interaction_guild(interaction),
                 milestone_rows,
                 reason=f"Leaderboard deleted: {name}",
             )
@@ -1188,7 +1194,7 @@ class Leaderboards(commands.Cog):
         if changed:
             await publish_audit(
                 self.bot,
-                interaction.guild,
+                interaction_guild(interaction),
                 "Leaderboard deleted",
                 (
                     f"Deleted by: {interaction.user.mention}\n"
@@ -1249,7 +1255,7 @@ class Leaderboards(commands.Cog):
         await cursor.close()
         await self.bot.db.commit()
         milestone_summary = await self._sync_milestones(
-            interaction.guild,
+            interaction_guild(interaction),
             leaderboard,
         )
         await interaction.followup.send(
@@ -1266,7 +1272,7 @@ class Leaderboards(commands.Cog):
         )
         await publish_audit(
             self.bot,
-            interaction.guild,
+            interaction_guild(interaction),
             "Leaderboard reset",
             (
                 f"Reset by: {interaction.user.mention}\n"
@@ -1374,7 +1380,7 @@ class Leaderboards(commands.Cog):
         )
         await self.bot.db.commit()
         milestone_result = await self._reconcile_member_milestones(
-            interaction.guild,
+            interaction_guild(interaction),
             user,
             leaderboard,
         )
@@ -1443,7 +1449,7 @@ class Leaderboards(commands.Cog):
         )
         await self.bot.db.commit()
         milestone_result = await self._reconcile_member_milestones(
-            interaction.guild,
+            interaction_guild(interaction),
             user,
             leaderboard,
         )
@@ -1639,7 +1645,7 @@ class Leaderboards(commands.Cog):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type != discord.InteractionType.component:
             return
-        data = interaction.data if isinstance(interaction.data, dict) else {}
+        data = dict(interaction.data or {})
         custom_id = str(data.get("custom_id", ""))
         if not custom_id.startswith("leaderboard|"):
             return
@@ -1667,5 +1673,5 @@ class Leaderboards(commands.Cog):
         await interaction.edit_original_response(attachments=[file], view=view)
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(Leaderboards(bot))

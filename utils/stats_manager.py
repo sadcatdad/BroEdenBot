@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 STAT_TABLES = {
@@ -342,7 +342,7 @@ def queue_stat_refresh(stat_id: str, requested_by: str) -> int:
             ),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return inserted_row_id(cursor.lastrowid)
 
 
 def export_stat_csv(stat_id: str) -> Optional[bytes]:

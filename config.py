@@ -9,7 +9,7 @@ load_dotenv()
 COLOR = 0xf0319b
 
 # BOT TOKEN
-TOKEN = os.getenv("DISCORD_TOKEN")
+TOKEN = os.getenv("DISCORD_TOKEN", "")
 
 if not TOKEN:
     raise RuntimeError(

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 import aiosqlite
+from utils.sqlite import inserted_row_id
 
 
 VALID_FEEDBACK = {"helped", "confused"}
@@ -97,7 +98,7 @@ async def create_ask_feedback(
         ),
     )
     await connection.commit()
-    return int(cursor.lastrowid)
+    return inserted_row_id(cursor.lastrowid)
 
 
 async def record_ask_feedback(

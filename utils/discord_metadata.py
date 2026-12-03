@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from utils.settings import settings_database_path
-from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
+from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection, inserted_row_id
 
 
 def _connect() -> sqlite3.Connection:
@@ -207,7 +207,7 @@ def queue_discord_metadata_refresh(requested_by: str = "dashboard") -> int:
             (payload_json, requested_by),
         )
         connection.commit()
-        return int(cursor.lastrowid)
+        return inserted_row_id(cursor.lastrowid)
 
 
 def save_discord_metadata_snapshot(

@@ -4,7 +4,7 @@
 <div class="settings-layout">
 {% include "_settings_nav.html" %}
 <div>
-{% if message %}<div class="alert success">{{ message }}</div>{% endif %}{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 <section class="card settings-section">
   <div class="section-heading"><div><p class="eyebrow">Discord mapping</p><h2>Map server roles to dashboard roles</h2><p class="muted">Mappings are refreshed at each Discord login. Saving replaces the selected dashboard role’s mapping set.</p></div></div>

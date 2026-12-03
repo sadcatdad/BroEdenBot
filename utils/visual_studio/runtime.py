@@ -48,7 +48,7 @@ def load_runtime_customization_sync(
     legacy_background: Optional[bytes] = None,
     legacy_header: Optional[bytes] = None,
 ) -> RuntimeCustomization:
-    warnings = []
+    warnings: list[str] = []
     try:
         resolved = resolve_published_configuration(template_key)
         settings = dict(resolved["settings"])

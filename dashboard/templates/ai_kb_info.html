@@ -29,7 +29,7 @@
         <td><span class="badge visibility-{{ source.source_visibility }}">{{ source.source_visibility }}</span></td>
         <td><span class="badge {{ 'status-active' if source.ai_enabled else 'status-empty' }}">{{ "enabled" if source.ai_enabled else "disabled" }}</span></td>
         <td>{{ source.chunk_count }}</td>
-        <td>{{ source.updated_at }}</td>
+        <td>{{ source.updated_at|friendly_datetime("—") }}</td>
       </tr>
       {% else %}
       <tr><td colspan="6" class="muted">No AI KB sources found.</td></tr>

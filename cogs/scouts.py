@@ -368,7 +368,8 @@ class ScoutControl(discord.ui.DynamicItem[discord.ui.Button], template=r'scouts:
                 raise ValueError('This report is already handled or unavailable.')
             cfg=await cog.call(cog.service.settings,self.guild)
             profile='activity' if mode=='manual' else 'outcome' if mode=='handle' else 'escalation'
-            factory = lambda: ScoutModal(cog, self.guild, mode, rid=self.rid, values={'_form_schema':cfg['forms'][profile]}, related=self.rid if mode in ('manual','escalate') else '', questions=r['data'].get('questions'))
+            def factory():
+                return ScoutModal(cog, self.guild, mode, rid=self.rid, values={'_form_schema':cfg['forms'][profile]}, related=self.rid if mode in ('manual','escalate') else '', questions=r['data'].get('questions'))
             await interaction.followup.send('Open the form to continue.', ephemeral=True, view=OpenForm(interaction.user.id, factory))
         except (ValueError, PermissionError) as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
@@ -586,7 +587,8 @@ class ScoutsCog(commands.Cog):
             raise ValueError('The message link and incident channel differ. Write the log normally, or select the message’s channel.')
         anchor=anchor_time(when,message_at=selected['created_at'] if selected else ref['at'] if ref else None,
                            now=interaction.created_at.timestamp() if getattr(interaction,'created_at',None) else None)
-        minutes=cfg['context_minutes'];now=time.time()
+        minutes=cfg['context_minutes']
+        now=time.time()
         start,end=anchor-minutes*60,min(now,anchor+minutes*60)
         if archive is not None and archive.enabled and archive.db is not None and archive._tracks_channel(channel):
             if archive.retention_days is not None:
@@ -722,7 +724,7 @@ class ScoutsCog(commands.Cog):
                         source_channel=await self.bot.fetch_channel(int(ref['channel_id']))
                     except discord.HTTPException:
                         pass
-            values=dict(type=activity_type,members=member_reference(members.id) if hasattr(members,'id') else str(members or ''),channel=str(source_channel.id) if source_channel else '',incident_at=incident_time,evidence=evidence_link)
+            values=dict(type=activity_type,members=member_reference(members.id) if members is not None and hasattr(members,'id') else str(members or ''),channel=str(source_channel.id) if source_channel else '',incident_at=incident_time,evidence=evidence_link)
             self.service._add_evidence(values, reference['evidence'])
             cfg = await self.call(self.service.settings, actor.guild_id)
             values['_form_schema']=cfg['forms']['activity']
@@ -787,7 +789,7 @@ class ScoutsCog(commands.Cog):
         try:
             actor=await asyncio.wait_for(self.actor(interaction.user.id,interaction.guild_id),1.3)
             rows=await asyncio.wait_for(self.call(self.service.reference_choices,actor,current,
-                interaction.command.name=='edit'),0.7)
+                getattr(interaction.command, "name", "")=='edit'),0.7)
             return [app_commands.Choice(name=r['name'][:100],value=r['value']) for r in rows]
         except (PermissionError, ValueError, asyncio.TimeoutError):
             return []
@@ -801,6 +803,8 @@ class ScoutsCog(commands.Cog):
             await self.call(self.service.enabled,actor.guild_id)
             cfg=await self.call(self.service.settings,actor.guild_id)
             guild=interaction.guild
+            if guild is None:
+                raise ValueError('A server is required to list Scouts.')
             roster=[m async for m in guild.fetch_members(limit=None) if not m.bot and not m.pending and {str(r.id) for r in m.roles}&set(cfg['scout_roles'])]
             ids=recipients.replace(',',' ').split()
             selected=roster if ids==['all'] else [m for m in roster if str(m.id) in ids]

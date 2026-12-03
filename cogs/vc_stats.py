@@ -1,4 +1,5 @@
 import asyncio
+from utils.bot import DatabaseBot, interaction_guild, interaction_guild_id
 from utils.csv_export import SafeCSVWriter
 import io
 import logging
@@ -7,7 +8,7 @@ import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Iterable, List, Literal, Optional, Tuple
+from typing import Union, Dict, Iterable, List, Literal, Optional, Tuple
 
 import aiohttp
 import discord
@@ -82,7 +83,7 @@ class VCStats(commands.Cog):
         description="Manage VC XP role pulses for MEE6 automation",
     )
 
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: DatabaseBot):
         self.bot = bot
         rewards_roles = os.getenv("VCREWARDS_ALLOWED_ROLE_IDS", "").strip()
         self.rewards_allowed_role_ids = self._parse_allowed_role_ids(
@@ -501,7 +502,7 @@ class VCStats(commands.Cog):
         )
 
     @staticmethod
-    def _voice_reward_blocked(flags: Tuple[int, int, int, int]) -> bool:
+    def _voice_reward_blocked(flags: Tuple[int, ...]) -> bool:
         return any(bool(flag) for flag in flags)
 
     @staticmethod
@@ -517,12 +518,12 @@ class VCStats(commands.Cog):
         return max(0, int((ended_at - started_at).total_seconds()))
 
     @staticmethod
-    def _non_bot_members(channel: discord.abc.Connectable) -> List[discord.Member]:
+    def _non_bot_members(channel: Union[discord.VoiceChannel, discord.StageChannel]) -> List[discord.Member]:
         return [member for member in channel.members if not member.bot]
 
     def _tracked_voice_members(
         self,
-        channel: discord.abc.Connectable,
+        channel: Union[discord.VoiceChannel, discord.StageChannel],
     ) -> List[discord.Member]:
         return [
             member
@@ -533,7 +534,7 @@ class VCStats(commands.Cog):
     async def _start_session(
         self,
         member: discord.Member,
-        channel: discord.abc.Connectable,
+        channel: Union[discord.VoiceChannel, discord.StageChannel],
         state: discord.VoiceState,
         started_at: datetime,
     ) -> None:
@@ -598,7 +599,7 @@ class VCStats(commands.Cog):
     async def _observe_session(
         self,
         member: discord.Member,
-        channel: discord.abc.Connectable,
+        channel: Union[discord.VoiceChannel, discord.StageChannel],
         state: discord.VoiceState,
         observed_at: datetime,
     ) -> bool:
@@ -662,7 +663,7 @@ class VCStats(commands.Cog):
         return True
 
     async def _mark_channel_has_company(
-        self, guild_id: int, channel: discord.abc.Connectable
+        self, guild_id: int, channel: Union[discord.VoiceChannel, discord.StageChannel]
     ) -> None:
         if len(self._tracked_voice_members(channel)) < 2:
             return
@@ -804,7 +805,7 @@ class VCStats(commands.Cog):
 
     def _current_voice_members(
         self,
-    ) -> Dict[Tuple[int, int], Tuple[discord.Member, discord.abc.Connectable]]:
+    ) -> Dict[Tuple[int, int], Tuple[discord.Member, Union[discord.VoiceChannel, discord.StageChannel]]]:
         current = {}
         for guild in self.bot.guilds:
             for channel in guild.voice_channels + guild.stage_channels:
@@ -1708,7 +1709,7 @@ class VCStats(commands.Cog):
         filtered_rows = []
         for user_id, display_name, username, ranked_seconds in rows:
             member = (
-                current_member(interaction.guild, user_id)
+                current_member(interaction_guild(interaction), user_id)
                 if user_id is not None
                 else None
             )
@@ -1734,11 +1735,11 @@ class VCStats(commands.Cog):
             return
         label = "eligible time" if eligible_only else "tracked time"
         scope = "Includes left members" if include_left_members else "Current members only"
-        warning = member_filter_warning(self.bot, interaction.guild)
+        warning = member_filter_warning(self.bot, interaction_guild(interaction))
         items = []
         for user_id, display_name, username, ranked_seconds, is_current in filtered_rows:
             member = (
-                current_member(interaction.guild, user_id)
+                current_member(interaction_guild(interaction), user_id)
                 if user_id is not None
                 else None
             )
@@ -1797,7 +1798,7 @@ class VCStats(commands.Cog):
             content=(
                 f"⚠️ {warning}"
                 if warning and not include_left_members
-                else None
+                else ""
             ),
             files=files,
             ephemeral=True,
@@ -2011,7 +2012,7 @@ class VCStats(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._session_export_rows(
-            interaction.guild_id,
+            interaction_guild_id(interaction),
             days,
             user.id if user else None,
             channel.id if channel else None,
@@ -2020,7 +2021,7 @@ class VCStats(commands.Cog):
         export_rows = []
         for row in rows:
             member = (
-                current_member(interaction.guild, row[0])
+                current_member(interaction_guild(interaction), row[0])
                 if row[0] is not None
                 else None
             )
@@ -2077,9 +2078,9 @@ class VCStats(commands.Cog):
         await interaction.followup.send(
             f"Exported **{len(export_rows)}** matching VC sessions."
             + (
-                f"\n⚠️ {member_filter_warning(self.bot, interaction.guild)}"
+                f"\n⚠️ {member_filter_warning(self.bot, interaction_guild(interaction))}"
                 if not include_left_members
-                and member_filter_warning(self.bot, interaction.guild)
+                and member_filter_warning(self.bot, interaction_guild(interaction))
                 else ""
             ),
             file=file,
@@ -2135,7 +2136,8 @@ class VCStats(commands.Cog):
                 MINIMUM_ELIGIBLE_SECONDS,
             )
         )
-        enabled = lambda key: "Yes" if values.get(key, "1") == "1" else "No"
+        def enabled(key):
+            return "Yes" if values.get(key, "1") == "1" else "No"
         await interaction.response.send_message(
             "**VC tracking/reward-prep settings**\n"
             f"Minimum eligible session: **{format_duration(minimum)}**\n"
@@ -2236,9 +2238,9 @@ class VCStats(commands.Cog):
     ) -> None:
         if await self._deny_if_unauthorised(interaction):
             return
-        issue = self._xp_configuration_issue(interaction.guild)
+        issue = self._xp_configuration_issue(interaction_guild(interaction))
         role = (
-            interaction.guild.get_role(self.vcxp_trigger_role_id)
+            interaction_guild(interaction).get_role(self.vcxp_trigger_role_id)
             if self.vcxp_trigger_role_id
             else None
         )
@@ -2283,7 +2285,7 @@ class VCStats(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        guild = interaction.guild
+        guild = interaction_guild(interaction)
         role = (
             guild.get_role(self.vcxp_trigger_role_id)
             if self.vcxp_trigger_role_id
@@ -2448,7 +2450,7 @@ class VCStats(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._xp_preview_rows(
-            interaction.guild,
+            interaction_guild(interaction),
             days,
             include_left_members,
         )
@@ -2468,7 +2470,7 @@ class VCStats(commands.Cog):
         ]
         if len(rows) > 25:
             lines.append(f"…and {len(rows) - 25} more members.")
-        warning = member_filter_warning(self.bot, interaction.guild)
+        warning = member_filter_warning(self.bot, interaction_guild(interaction))
         if warning and not include_left_members:
             lines.append(f"⚠️ {warning}")
         await self._send_lines(
@@ -2505,12 +2507,15 @@ class VCStats(commands.Cog):
                 ephemeral=True,
             )
             return
-        issue = self._xp_configuration_issue(interaction.guild)
+        issue = self._xp_configuration_issue(interaction_guild(interaction))
         if issue:
             await interaction.response.send_message(issue, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        role = interaction.guild.get_role(self.vcxp_trigger_role_id)
+        role = interaction_guild(interaction).get_role(self.vcxp_trigger_role_id)
+        if role is None:
+            await interaction.followup.send("The configured pulse role is unavailable.", ephemeral=True)
+            return
         completed = 0
         messages = []
         for _ in range(pulses):
@@ -2556,7 +2561,7 @@ class VCStats(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         rows = await self._xp_preview_rows(
-            interaction.guild,
+            interaction_guild(interaction),
             days,
             include_left_members,
         )
@@ -2605,9 +2610,9 @@ class VCStats(commands.Cog):
         await interaction.followup.send(
             f"Exported VC XP pulse data for **{len(rows)}** members."
             + (
-                f"\n⚠️ {member_filter_warning(self.bot, interaction.guild)}"
+                f"\n⚠️ {member_filter_warning(self.bot, interaction_guild(interaction))}"
                 if not include_left_members
-                and member_filter_warning(self.bot, interaction.guild)
+                and member_filter_warning(self.bot, interaction_guild(interaction))
                 else ""
             ),
             file=file,
@@ -2615,5 +2620,5 @@ class VCStats(commands.Cog):
         )
 
 
-async def setup(bot: commands.Bot) -> None:
+async def setup(bot: DatabaseBot) -> None:
     await bot.add_cog(VCStats(bot))
