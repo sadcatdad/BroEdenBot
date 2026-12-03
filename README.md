@@ -2709,6 +2709,10 @@ zip -r BroEdenBot-safe.zip BroEdenBot \
      '*/assets/*.ttf'
 ```
 
+## Bro Eden MCP (Phase 1, read-only)
+
+The private, owner-only MCP connector exposes named read-only tools for the ChatGPT/Codex desktop app over the existing self-hosted SSH route. It reads live SQLite data only within explicitly approved scopes: message/staff context, member/activity and voice statistics, enabled public knowledge, AI usage, nonsecret configuration, bank aggregates and health. It does not send Discord messages, change bot configuration, execute arbitrary SQL, start a second bot, or require model API calls. Each tool call rechecks the active protected Garden Owner and scope file; data is returned only after a private metadata-only audit log is recorded. No new public endpoint or dependency is required. The connector is disabled until the host Owner creates a private scope file and configures the desktop client. See [Bro Eden MCP setup and verification](docs/broeden-mcp.md).
+
 ## Self-hosted Docker deployment
 
 The container starts through `/app/scripts/container_start.sh`. Compose installations that set an explicit startup command should use this path or inherit the image default.

@@ -1,0 +1,12 @@
+{
+  "owner_id": 0,
+  "guild_id": "REPLACE_WITH_GUILD_ID",
+  "channel_ids": [],
+  "staff_channel_ids": [],
+  "voice_channel_ids": [],
+  "knowledge_source_ids": [],
+  "allow_staff_notes": false,
+  "allow_bank_totals": false,
+  "allow_configuration": false,
+  "allow_ai_usage": false
+}
