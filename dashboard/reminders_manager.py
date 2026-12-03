@@ -44,6 +44,7 @@ def reminder_connection(*, writable: bool = False) -> Iterator[sqlite3.Connectio
 def _filters(
     *,
     guild_id: str = "",
+    search: str = "",
     reminder_type: str = "",
     status: str = "",
     creator: str = "",
@@ -70,6 +71,11 @@ def _filters(
         if value:
             clauses.append(f"{column} = ?")
             parameters.append(value)
+    if search:
+        if len(search) > 120:
+            raise ValueError("Search titles using 120 characters or fewer.")
+        clauses.append("instr(lower(r.title), lower(?)) > 0")
+        parameters.append(search)
     if recurrence == "once":
         clauses.append("r.recurrence_type = 'none'")
     elif recurrence == "recurring":

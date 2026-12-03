@@ -2,20 +2,18 @@
 {% block content %}
 <div class="page-heading">
   <div>
-    <p class="eyebrow">Fixed local controls</p>
     <h1>Bot Operations</h1>
   </div>
   {% if can('reminders.view') %}<a class="button secondary" href="{{ url_for('reminders_page') }}">View reminders</a>{% endif %}
 </div>
-<p class="muted">Only predefined service operations are available. There is no terminal, deploy, pull, or arbitrary command input.</p>
 {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
-<section class="card-grid">
+<section class="service-grid" aria-label="Services">
   {% for service in services %}
-  <article class="card">
-    <p class="label">{{ service.name }}</p>
-    <p class="metric {{ 'good' if service.state == 'active' else 'warning-text' }}">{{ service.state }}</p>
+  <article class="service-status card">
+    <strong>{{ service.name }}</strong>
+    <span class="badge {{ 'good' if service.state == 'active' else 'warning-text' }}">{{ service.state|capitalize }}</span>
     <details>
       <summary>Status details</summary>
       <pre class="log-output compact">{{ service.detail }}</pre>
@@ -26,9 +24,8 @@
 
 {% if can('operations.manage') or can('bot.restart') %}<section class="card operation-actions">
   <div>
-    <p class="eyebrow">Safe actions</p>
     <h2>Service controls</h2>
-    <p class="muted">Restarts use fixed systemd unit names and may briefly interrupt the selected service.</p>
+    <p class="muted">A restart briefly interrupts the selected service.</p>
   </div>
   <div class="action-buttons">
     {% if can('bot.restart') %}<form method="post" action="{{ url_for('restart_bot') }}">
@@ -60,16 +57,16 @@
   </div>
 </section>
 
-<section class="two-column operations-columns">
+<section class="database-grid">
   <article class="card">
     <p class="eyebrow">Shared SQLite</p>
     <h2>Database status</h2>
     <p class="path">{{ databases.shared.path }}</p>
     <p class="muted">Size: {{ databases.shared.size }} · bot_settings: {{ "present" if databases.shared.bot_settings_exists else "missing" }}</p>
     {% if databases.shared.error %}<div class="alert error" role="alert">{{ databases.shared.error }}</div>{% endif %}
-    <div class="status-list">
+    <div class="status-list database-counts">
       {% for table, count in databases.shared.tables.items() %}
-      <div><code>{{ table }}</code><strong>{{ count }}</strong></div>
+      <div><code class="truncate" title="{{ table }}">{{ table }}</code><strong class="number">{{ "{:,}".format(count) }}</strong></div>
       {% else %}
       <p class="muted">No tracked tables found.</p>
       {% endfor %}
@@ -81,9 +78,9 @@
     <p class="path">{{ databases.bank.path }}</p>
     <p class="muted">Size: {{ databases.bank.size }}</p>
     {% if databases.bank.error %}<div class="alert error" role="alert">{{ databases.bank.error }}</div>{% endif %}
-    <div class="status-list">
+    <div class="status-list database-counts">
       {% for table, count in databases.bank.tables.items() %}
-      <div><code>{{ table }}</code><strong>{{ count }}</strong></div>
+      <div><code class="truncate" title="{{ table }}">{{ table }}</code><strong class="number">{{ "{:,}".format(count) }}</strong></div>
       {% else %}
       <p class="muted">No bank or donation tables found.</p>
       {% endfor %}

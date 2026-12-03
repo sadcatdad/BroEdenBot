@@ -10,7 +10,7 @@
 
 {% if ai.error %}<div class="alert error" role="alert">{{ ai.error }}</div>{% endif %}
 
-<section class="card-grid three">
+<section class="metric-strip card-grid three">
   <article class="card">
     <p class="label">AI status</p>
     <p class="metric {{ 'good' if ai.config.available else 'warning-text' }}">
@@ -30,7 +30,7 @@
   </article>
 </section>
 
-<section class="card-grid">
+<section class="metric-strip card-grid">
   <article class="card">
     <p class="label">KB sources</p>
     <p class="metric">{{ ai.kb_status.total_sources }}</p>

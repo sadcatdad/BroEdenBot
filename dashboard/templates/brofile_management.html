@@ -13,33 +13,11 @@
   {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
   {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
-  <section class="metric-grid brofile-management-metrics" aria-label="BROfile summary">
-    <article class="metric-card"><span>Saved profiles</span><strong>{{ page_data.total }}</strong><small>All member <span class="bro-mark">BRO</span>files</small></article>
-    <article class="metric-card"><span>Profile images</span><strong>{{ storage.total_assets }}</strong><small>{{ storage.stored_assets }} stored in Discord</small></article>
-    <article class="metric-card"><span>Storage queue</span><strong>{{ storage.pending_jobs }}</strong><small>{{ storage.failed_jobs }} failed</small></article>
-    <article class="metric-card"><span>Role badges</span><strong>{{ badge_mappings|length }}</strong><small>Active recognition mappings</small></article>
-  </section>
-
-  <section class="card brofile-storage-manager" id="upload-storage">
-    <header class="split-heading">
-      <div>
-        <p class="eyebrow">Private Discord storage</p>
-        <h2><span class="bro-mark">BRO</span>file upload destination</h2>
-        <p class="muted">Paste an existing private Discord forum post/thread ID. Banner and spotlight uploads are normalized locally, then the live bot stores each image as a message attachment in this thread.</p>
-      </div>
-      <span class="status-chip {{ 'ready' if storage_thread_id and storage_module_enabled else 'failed' }}">{{ 'Configured' if storage_thread_id and storage_module_enabled else 'Setup required' }}</span>
-    </header>
-    {% if not storage_module_enabled %}
-    <div class="alert warning">Add <code>visual</code> to <code>ENABLED_MODULES</code> so the shared Discord storage worker can process <span class="bro-mark">BRO</span>file uploads.</div>
-    {% endif %}
-    <form method="post" action="{{ url_for('brofile_management_storage') }}" class="brofile-storage-form">
-      <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <label>Forum post/thread ID
-        <input name="storage_thread_id" value="{{ storage_thread_id }}" inputmode="numeric" pattern="[0-9]*" placeholder="123456789012345678">
-        <small>Use the forum post/thread itself—not the parent forum channel. Clearing this pauses new uploads.</small>
-      </label>
-      <button class="button" type="submit">Save upload destination</button>
-    </form>
+  <section class="card-grid metric-strip" aria-label="BROfile summary">
+    <article class="card"><p class="label">Saved profiles</p><p class="metric">{{ page_data.total }}</p></article>
+    <article class="card"><p class="label">Profile images</p><p class="metric">{{ storage.total_assets }}</p><small class="muted">{{ storage.stored_assets }} stored in Discord</small></article>
+    <article class="card"><p class="label">Storage queue</p><p class="metric">{{ storage.pending_jobs }}</p><small class="muted">{{ storage.failed_jobs }} failed</small></article>
+    <article class="card"><p class="label">Role badges</p><p class="metric">{{ badge_mappings|length }}</p></article>
   </section>
 
   <section class="card brofile-member-manager" id="member-brofiles">
@@ -103,6 +81,28 @@
     {% else %}
     <div class="empty-state">{% if page_data.query %}No saved <span class="bro-mark">BRO</span>files match that search.{% else %}No member <span class="bro-mark">BRO</span>files have been created yet.{% endif %}</div>
     {% endif %}
+  </section>
+
+  <section class="card brofile-storage-manager" id="upload-storage">
+    <header class="split-heading">
+      <div>
+        <p class="eyebrow">Private Discord storage</p>
+        <h2><span class="bro-mark">BRO</span>file upload destination</h2>
+        <p class="muted">Paste an existing private Discord forum post/thread ID. Banner and spotlight uploads are normalized locally, then the live bot stores each image as a message attachment in this thread.</p>
+      </div>
+      <span class="status-chip {{ 'ready' if storage_thread_id and storage_module_enabled else 'failed' }}">{{ 'Configured' if storage_thread_id and storage_module_enabled else 'Setup required' }}</span>
+    </header>
+    {% if not storage_module_enabled %}
+    <div class="alert warning">Add <code>visual</code> to <code>ENABLED_MODULES</code> so the shared Discord storage worker can process <span class="bro-mark">BRO</span>file uploads.</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('brofile_management_storage') }}" class="brofile-storage-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Forum post/thread ID
+        <input name="storage_thread_id" value="{{ storage_thread_id }}" inputmode="numeric" pattern="[0-9]*" placeholder="123456789012345678">
+        <small>Use the forum post/thread itself—not the parent forum channel. Clearing this pauses new uploads.</small>
+      </label>
+      <button class="button" type="submit">Save upload destination</button>
+    </form>
   </section>
 
   <section class="card brofile-badge-manager" id="badge-mappings">

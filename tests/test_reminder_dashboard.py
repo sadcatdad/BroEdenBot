@@ -69,6 +69,14 @@ class ReminderDashboardManagerTests(unittest.TestCase):
         rows = list_reminders(guild_id="123", reminder_type="event", recurrence="once")
         self.assertEqual(rows[0]["title"], "Movie Night")
 
+    def test_search_matches_literal_title_within_existing_filters(self):
+        rows = list_reminders(search="movie", guild_id="123", status="upcoming")
+        self.assertEqual([r["id"] for r in rows], [self.reminder_id])
+        self.assertEqual(list_reminders(search="Movie", guild_id="999"), [])
+        self.assertEqual(list_reminders(search="%"), [])
+        with self.assertRaises(ValueError):
+            list_reminders(search="x" * 121)
+
     def test_detail_includes_occurrences_subscriptions_deliveries_and_audit(self):
         detail = reminder_detail(self.reminder_id, guild_id="123")
         self.assertEqual(detail["reminder"]["title"], "Movie Night")

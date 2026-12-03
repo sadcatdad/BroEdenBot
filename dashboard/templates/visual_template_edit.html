@@ -42,15 +42,15 @@
         <p class="eyebrow">Background</p><h2>Asset slots and focal point</h2>
         {% for slot in visual_template.asset_slots %}
         <div class="asset-slot-editor">
-          <div class="upload-guidance-card">
-            <p class="eyebrow">{{ slot.label }}</p><strong class="guidance-size">{{ slot.recommended_width }} × {{ slot.recommended_height }} px</strong>
+          <details class="upload-guidance-card">
+            <summary>{{ slot.label }} · {{ slot.recommended_width }} × {{ slot.recommended_height }} px</summary>
             <dl class="compact-details">
               <div><dt>Aspect ratio</dt><dd>{{ slot.aspect_ratio }}</dd></div><div><dt>Minimum</dt><dd>{{ slot.minimum_width }} × {{ slot.minimum_height }}</dd></div>
               <div><dt>Maximum</dt><dd>{{ slot.maximum_width }} × {{ slot.maximum_height }}</dd></div><div><dt>Final size</dt><dd>{{ slot.recommended_width }} × {{ slot.recommended_height }}</dd></div>
               <div><dt>Safe area</dt><dd>{{ slot.safe_area.top }} top · {{ slot.safe_area.right }} right · {{ slot.safe_area.bottom }} bottom · {{ slot.safe_area.left }} left</dd></div><div><dt>Fit</dt><dd>{{ slot.fit }}</dd></div>
             </dl>
             <p class="muted">PNG, JPG, or WEBP up to {{ (slot.maximum_bytes / 1000000)|round(0)|int }} MB. Transparency: {{ slot.transparency }}. {{ slot.description }}</p>
-          </div>
+          </details>
           <label>Select {{ slot.label }}
             <select name="asset_{{ slot.key }}"><option value="">Inherit or use legacy default</option>{% for asset in assets if not asset.archived_at and asset.asset_type in [slot.asset_type, 'other'] %}<option value="{{ asset.id }}" {{ 'selected' if s.assets and s.assets.get(slot.key) == asset.id else '' }}>#{{ asset.id }} · {{ asset.name }} ({{ asset.width }}×{{ asset.height }})</option>{% endfor %}</select>
           </label>
@@ -76,7 +76,7 @@
           {% if 'maximum_rows' in visual_template.supported_settings %}<label>Maximum rows <input type="number" name="maximum_rows" min="1" max="{{ visual_template.maximum_items }}" value="{{ s.maximum_rows or visual_template.maximum_items }}"></label>{% endif %}
         </div>
         <div class="checkbox-grid">
-          {% for key, label in [('show_avatars','Show avatars'),('show_ranks','Show ranks'),('show_timestamp','Show update timestamp'),('high_contrast','High-contrast mode'),('reduced_decoration','Reduce decorative effects')] if key in visual_template.supported_settings %}<label class="checkbox-label"><input type="checkbox" name="{{ key }}" {{ 'checked' if s.get(key, visual_template.defaults.get(key, false)) else '' }}> {{ label }}</label>{% endfor %}
+          {% for key, label in [('show_avatars','Show avatars'),('show_ranks','Show ranks'),('show_timestamp','Show update timestamp'),('high_contrast','High-contrast mode'),('reduced_decoration','Reduce decorative effects')] if key in visual_template.supported_settings %}<label class="checkbox-label"><input type="checkbox" role="switch" name="{{ key }}" {{ 'checked' if s.get(key, visual_template.defaults.get(key, false)) else '' }}> {{ label }}</label>{% endfor %}
         </div>
         <details><summary>Advanced renderer settings JSON</summary><p class="muted">Only registered settings are accepted. Server-side validation rejects unsupported keys and unsafe ranges.</p><textarea name="settings_json" rows="12">{{ s|tojson(indent=2) }}</textarea></details>
       </section>

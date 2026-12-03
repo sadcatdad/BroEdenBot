@@ -19,7 +19,7 @@
   <div class="event-hero-shade"></div>
   <div class="event-hero-copy"><p class="eyebrow">Up next · {{ 'Text/Other' if next_event.entity_type == 'external' else (next_event.entity_type|title) }}</p><h2>{{ next_event.name }}</h2><p>{{ next_event.date_label }} · {{ next_event.time_label }}{% if next_event.location %} · {{ next_event.location }}{% endif %}</p><a class="button secondary" href="#event-{{ next_event.scheduled_event_id }}">View event</a></div>
 </section>
-{% else %}<section class="event-empty"><span aria-hidden="true">✦</span><h2>The next gathering is still taking shape</h2><p>When a Discord Scheduled Event is published, it will appear here automatically.</p></section>{% endif %}
+{% else %}<section class="event-empty"><h2>No upcoming events</h2><p>When a Discord Scheduled Event is published, it will appear here automatically.</p></section>{% endif %}
 
 {% if events %}
 <div class="event-filter-row" role="group" aria-label="Filter events"><button class="event-filter active" type="button" data-event-filter="all">All</button><button class="event-filter" type="button" data-event-filter="stage">Stage</button><button class="event-filter" type="button" data-event-filter="voice">Voice</button><button class="event-filter" type="button" data-event-filter="external">Text/Other</button></div>

@@ -6,7 +6,7 @@
 }
 .verification-editor, .verification-preview, .verification-panel, .verification-guide-list {
   display: grid;
-  gap: .9rem;
+  gap: .65rem;
   min-width: 0;
 }
 .verification-preview { position: sticky; top: 1rem; }
@@ -17,7 +17,7 @@
 .verification-panel textarea { resize: vertical; }
 .verification-grid {
   display: grid;
-  gap: .8rem;
+  gap: .6rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .verification-section-heading, .verification-panel .verification-switch {
@@ -27,40 +27,6 @@
   justify-content: space-between;
   gap: .65rem;
 }
-.verification-panel .verification-switch { position: relative; cursor: pointer; }
-.verification-switch input {
-  position: absolute;
-  inset-inline-end: 0;
-  width: 2.65rem;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.verification-switch-track {
-  display: block;
-  pointer-events: none;
-  width: 2.65rem;
-  height: 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  background: var(--bg);
-}
-.verification-switch-track::before {
-  content: "";
-  display: block;
-  width: 1rem;
-  height: 1rem;
-  margin: .1875rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.verification-switch input:checked + .verification-switch-track { background: var(--accent); }
-.verification-switch input:checked + .verification-switch-track::before {
-  background: var(--bg);
-  transform: translateX(1.12rem);
-}
-.verification-switch input:focus-visible + .verification-switch-track { outline: 2px solid var(--focus); outline-offset: 3px; }
 .verification-options [data-picker-option] {
   align-items: center;
   display: flex;
@@ -178,4 +144,11 @@
 }
 @media (max-width: 530px) {
   .verification-grid, .verification-guide-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.verification-panel > .muted, .verification-picker legend { font-size: .82rem; }
+.verification-panel [data-emoji-field] > label { row-gap: .55rem; }
+.verification-panel .verification-emoji-button { justify-self: start; }
+@media (min-width: 640px) {
+  .verification-access-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }

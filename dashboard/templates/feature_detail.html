@@ -16,6 +16,7 @@
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
 {% if feature.key == 'advanced' %}<div class="settings-layout">{% include "_settings_nav.html" %}<div>{% endif %}
+{% if feature.discord_dependencies %}<p class="feature-dependencies"><strong>Discord requirements</strong> · {{ feature.discord_dependencies|join(' · ') }}</p>{% endif %}
 {% if feature.missing_settings %}<div class="alert warning">Configuration is incomplete. Required values: {% for key in feature.missing_settings %}<code>{{ key }}</code>{{ ', ' if not loop.last else '' }}{% endfor %}.</div>{% endif %}
 
 {% if feature.dashboard_path and feature.dashboard_path != current_path and feature_dashboard_available %}

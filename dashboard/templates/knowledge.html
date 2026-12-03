@@ -22,7 +22,7 @@
 {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
-<section class="card-grid four">
+<section class="metric-strip card-grid four">
   <article class="card"><p class="label">File documents</p><p class="metric">{{ knowledge_counts.documents }}</p></article>
   <article class="card"><p class="label">AI text sources</p><p class="metric">{{ knowledge_counts.ai_sources }}</p><p class="muted">{{ knowledge_counts.ai_connected }} connected</p></article>
   <article class="card"><p class="label">Discord sources</p><p class="metric">{{ knowledge_counts.live_sources }}</p><p class="muted">{{ knowledge_counts.live_ai_connected }} connected</p></article>
@@ -213,8 +213,8 @@
         </select>
       </label>
       <div class="stack compact-stack">
-        <label class="checkbox-line"><input type="checkbox" name="enabled" value="1" checked> Keep source enabled</label>
-        <label class="checkbox-line"><input type="checkbox" name="ai_enabled" value="1" checked> Use for AI retrieval</label>
+        <label class="checkbox-line"><input type="checkbox" role="switch" name="enabled" value="1" checked> Keep source enabled</label>
+        <label class="checkbox-line"><input type="checkbox" role="switch" name="ai_enabled" value="1" checked> Use for AI retrieval</label>
       </div>
     </div>
     <div class="action-buttons"><button class="button" type="submit">Save Discord source</button></div>

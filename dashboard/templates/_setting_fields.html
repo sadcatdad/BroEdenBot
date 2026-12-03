@@ -4,16 +4,13 @@
     <div class="setting-field-copy">
       <div class="setting-field-title"><label for="setting-{{ setting.key }}">{{ setting.title }}</label><span class="source-badge">{{ setting.source }}</span></div>
       <p>{{ setting.description }}</p>
-      <small>{{ setting.source_note }}</small>
     </div>
     <div class="setting-control">
       {% if not setting.editable %}
         <div class="readonly-value">{{ setting.value or 'Not configured' }}</div>
       {% elif setting.value_type == 'bool' %}
-        <select id="setting-{{ setting.key }}" name="setting__{{ setting.key }}">
-          <option value="false" {{ 'selected' if setting.value == 'false' else '' }}>Off</option>
-          <option value="true" {{ 'selected' if setting.value == 'true' else '' }}>On</option>
-        </select>
+        <input type="hidden" name="setting__{{ setting.key }}" value="false">
+        <input type="checkbox" role="switch" id="setting-{{ setting.key }}" name="setting__{{ setting.key }}" value="true"{% if setting.value|lower in ['true','1','yes','on'] %} checked{% endif %}>
       {% elif setting.picker == 'role' and setting.single %}
         <role-single-select input-name="setting__{{ setting.key }}" setting-key="{{ setting.key }}" value-format="{{ setting.value_format }}" value="{{ setting.value|e }}"></role-single-select>
       {% elif setting.picker == 'role' %}
@@ -37,7 +34,7 @@
       {% else %}
         <input id="setting-{{ setting.key }}" name="setting__{{ setting.key }}" value="{{ setting.value }}" inputmode="{{ 'numeric' if setting.value_type == 'int' else 'text' }}">
       {% endif %}
-      <details class="technical-details"><summary>Technical details</summary><code>{{ setting.key }}</code><span>{{ setting.value_type }}</span></details>
+      <details class="technical-details"><summary>Technical details</summary><code>{{ setting.key }}</code><span>{{ setting.value_type }}</span><small>{{ setting.source_note }}</small></details>
     </div>
   </div>
 {% else %}

@@ -101,7 +101,7 @@
             <label>Background end<input type="color" name="background_color_end" value="{{ profile.background_color_end }}"></label>
           </div>
         </fieldset>
-        <label class="checkbox-label brofile-publish-toggle"><input type="checkbox" name="directory_visible" value="yes" {% if profile.directory_visible %}checked{% endif %}> Show my <span class="bro-mark">BRO</span>file in the <span class="bro-mark">BRO</span> Directory</label>
+        <label class="checkbox-label brofile-publish-toggle"><input type="checkbox" role="switch" name="directory_visible" value="yes" {% if profile.directory_visible %}checked{% endif %}> Show my <span class="bro-mark">BRO</span>file in the <span class="bro-mark">BRO</span> Directory</label>
         <p class="muted">Turning this off keeps your saved draft and images but removes the profile from other members' directory and profile views.</p>
         <button class="button" type="submit">Save My&nbsp;<span class="bro-mark">BRO</span>file</button>
       </form>

@@ -8,7 +8,7 @@
 {% set show_limit = true %}{% include "_analytics_ranges.html" %}
 <div class="limit-links">Rows: {% for value in limits %}<a class="{{ 'active' if value == limit else '' }}" href="?range={{ range_key }}&limit={{ value }}">{{ value }}</a>{% endfor %}</div>
 {% if voice.available %}
-<section class="card-grid three">
+<section class="metric-strip card-grid three">
   <article class="card"><p class="label">Completed sessions</p><p class="metric">{{ "{:,}".format(voice.sessions) }}</p></article>
   <article class="card"><p class="label">Tracked time</p><p class="metric">{{ "{:,.1f}".format(voice.hours) }}h</p></article>
   <article class="card"><p class="label">Unique users</p><p class="metric">{{ "{:,}".format(voice.unique_users) }}</p></article>

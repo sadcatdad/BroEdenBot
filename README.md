@@ -1315,13 +1315,17 @@ Restart the bot, then run `/vcrewards pulse user:@me pulses:1`. Verify that
 will not remove it.
 
 Before leaving automation on, run `/vcrewards audit` and check the local web
-dashboard Overview page. The dashboard's VC XP readiness card summarizes the
-stored trigger role ID, latest role snapshot name when available, pulse
-interval, reward-start cutoff, VCXP-only excluded-role count, legacy backlog
-snapshot, and successful/failed role-add activity. A `Degraded` status means
-recent role adds failed; use `/vcrewards audit` to see the stored error types.
+dashboard Overview page. The VC XP bridge shows the pulse interval, recent role adds and readiness. Open
+**System & Config Diagnostics** for the trigger role, reward cutoff, exclusions,
+backlog, and failed role adds. A degraded status means recent role adds failed.
 The Discord audit remains the source of truth for live role hierarchy and
 Manage Roles checks.
+
+Overview links each guild count to its workspace. Pending verifications counts
+started runs awaiting the welcome message. Recent activity requires audit log
+access. In **Reminders**, search by title or status and open **More filters**
+for guild, type, creator, channel, recurrence and dates. The totals summarize
+the selected guild across all statuses.
 
 ## Stats commands
 
@@ -2359,6 +2363,11 @@ comma-separated 17-20 digit IDs and remove spaces when saved. Integer and
 boolean values are range-checked. Changes take effect through runtime setting
 lookups; the dashboard does not automatically restart the bot.
 
+Boolean settings use keyboard-accessible switches. Press Space to toggle a focused
+switch, then use the form’s save button to apply it. Features groups capabilities
+into compact rows with status and settings counts. On Streaks, expand Restore
+Streaks or Manual adjustment to open the corresponding maintenance form.
+
 Dashboard-managed JSON settings for Discord object selectors are also stored
 in `bot_settings`:
 
@@ -2748,6 +2757,8 @@ startup logs stay under `~/broedenbot/deployments`. Keep enough disk space for
 these snapshots and retain an off-server recovery copy. For recovery and host transfers, see [Self-hosted migration and recovery](docs/self-hosted-migration.md).
 
 ## Scout Operations
+
+Members with Scout access can open **Scouts** under **Community** in the Admin Dashboard or **My Garden** in Member View.
 
 The Garden has a **Scouts** workspace: Overview, Activity, Discord Actions,
 Help Requests, Reports, Check-ins, Settings, and Forms. Compact searchable lists, dedicated

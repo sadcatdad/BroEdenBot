@@ -12,14 +12,14 @@
 <div class="alert warning">Analytics are aggregated from stored server activity data. Message contents are not shown here.</div>
 
 {% if analytics.available %}
-<section class="card-grid">
+<section class="metric-strip card-grid">
   <article class="card"><p class="label">All-time messages</p><p class="metric">{{ "{:,}".format(analytics.total_messages) }}</p><p class="muted">{{ analytics.first_date|friendly_datetime("—") }} to {{ analytics.last_date|friendly_datetime("—") }}</p></article>
   <article class="card"><p class="label">Stored active users</p><p class="metric">{{ "{:,}".format(analytics.unique_users) }}</p><p class="muted">Distinct IDs in aggregated activity.</p></article>
   <article class="card"><p class="label">Stored channels</p><p class="metric">{{ "{:,}".format(analytics.channels) }}</p><p class="muted">Distinct text-channel IDs.</p></article>
   <article class="card"><p class="label">{{ analytics.range_label }}</p><p class="metric">{{ "{:,}".format(analytics.selected_messages) }}</p><p class="muted">Messages in selected range.</p></article>
 </section>
 
-<section class="card-grid three">
+<section class="metric-strip card-grid three">
   <article class="card"><p class="label">Last 7 days</p><p class="metric">{{ "{:,}".format(analytics.messages_7d) }}</p></article>
   <article class="card"><p class="label">Last 30 days</p><p class="metric">{{ "{:,}".format(analytics.messages_30d) }}</p></article>
   <article class="card">

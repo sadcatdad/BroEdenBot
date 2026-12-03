@@ -24,7 +24,7 @@
         <td><code>{{ stat.stat_id }}</code></td>
         <td>{{ stat.title }}<br><small class="muted">{{ stat.source }}{% if stat.report_type %} · {{ stat.report_type }}{% endif %}</small></td>
         <td>{{ stat.role_ids|join(", ") if stat.role_ids else "—" }}</td>
-        <td>{{ stat.member_count }}</td>
+        <td class="number">{{ stat.member_count }}</td>
         <td>{{ stat.channel_id or "—" }}<br><small class="muted">{{ stat.message_id or "—" }}</small></td>
         <td>{{ stat.updated_at|friendly_datetime("—") }}</td>
         <td><span class="badge status-{{ stat.display_status }}">{{ stat.display_status }}</span></td>

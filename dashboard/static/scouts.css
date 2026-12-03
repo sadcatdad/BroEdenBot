@@ -9,7 +9,7 @@
   display:flex;
   align-items:flex-start;
   justify-content:space-between;
-  gap:24px;
+  gap:var(--section-gap);
   margin:8px 0 26px;
 }
 .scout-heading h1 {
@@ -37,7 +37,7 @@
   gap:6px;
   overflow-x:auto;
   border-bottom:1px solid var(--scout-border);
-  margin:0 0 28px;
+  margin:0 0 var(--section-gap);
   padding:0 0 12px;
 }
 .scout-tabs a {
@@ -59,7 +59,7 @@
   border-radius:16px;
   background:var(--scout-panel);
   overflow:hidden;
-  margin-bottom:22px;
+  margin-bottom:var(--section-gap);
   min-width:0;
 }
 .scout-panel-heading {
@@ -67,7 +67,7 @@
   align-items:center;
   justify-content:space-between;
   gap:16px;
-  padding:22px 24px;
+  padding:.6rem var(--card-padding);
   border-bottom:1px solid var(--scout-border);
 }
 .scout-panel-heading h2 {
@@ -85,11 +85,11 @@
 .scout-overview-layout {
   display:grid;
   grid-template-columns:minmax(0,1fr) 290px;
-  gap:24px;
+  gap:var(--section-gap);
   align-items:start;
 }
 .scout-guide {
-  padding:24px;
+  padding:var(--card-padding);
 }
 .scout-guide h2 {
   font-size:1.15rem;
@@ -259,16 +259,16 @@
 .scout-compose-layout {
   display:grid;
   grid-template-columns:minmax(0,1fr) 300px;
-  gap:24px;
+  gap:var(--section-gap);
   align-items:start;
 }
 .scout-form,.scout-form-body {
   display:grid;
-  gap:22px;
+  gap:var(--section-gap);
   min-width:0;
 }
 .scout-form-body {
-  padding:24px;
+  padding:var(--card-padding);
 }
 .scout-form label,.scout-form-body>label,.scout-context>label {
   display:grid;
@@ -329,21 +329,17 @@
 .scout-grid {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:22px;
+  gap:var(--section-gap);
 }
 .scout-switch {
   display:flex!important;
   align-items:center;
   gap:14px;
-  padding:16px;
+  padding:.55rem .7rem;
   border:1px solid var(--scout-border);
   border-radius:10px;
 }
-.scout-switch input {
-  width:20px!important;
-  height:20px;
-  flex-shrink:0;
-}
+
 .scout-switch small {
   display:block;
   margin-top:5px;
@@ -430,7 +426,7 @@
   gap:20px;
   justify-content:space-between;
   align-items:center;
-  padding:24px;
+  padding:var(--card-padding);
   border-radius:14px;
   background:#a685d00e;
   border:1px solid #a685d033;
@@ -610,7 +606,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible {
 .scout-detail-layout {
   display:grid;
   grid-template-columns:minmax(0,1fr) 300px;
-  gap:24px;
+  gap:var(--section-gap);
   align-items:start;
 }
 .scout-record-content h3 {

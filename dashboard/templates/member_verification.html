@@ -66,7 +66,7 @@
 
 {% block content %}
 <div class="page-heading">
-  <div><h1>Member Verification</h1><p>Set up <code>/verify</code> for staff handling verification tickets.</p></div>
+  <div><h1>Member Verification</h1></div>
 </div>
 {% if not guild_configured %}
 <p class="card">Set <code>GUILD_ID</code> in the bot configuration to set up Member Verification.</p>
@@ -88,20 +88,20 @@
     <section class="card verification-panel" aria-labelledby="verification-access">
       <div class="verification-section-heading">
         <h2 id="verification-access">Staff and tickets</h2>
-        <label class="verification-switch"><span>Enable <code>/verify</code></span><input type="checkbox" role="switch" name="enabled"{% if config.enabled %} checked{% endif %}><span class="verification-switch-track" aria-hidden="true"></span></label>
+        <label class="verification-switch"><span>Enable <code>/verify</code></span><input type="checkbox" role="switch" name="enabled"{% if config.enabled %} checked{% endif %}></label>
       </div>
-      {{ multi_picker('staff_roles', 'Staff roles', choices.roles) }}
-      <div class="verification-grid">
+      <div class="verification-grid verification-access-grid">
+        {{ multi_picker('staff_roles', 'Staff roles', choices.roles) }}
         {{ multi_picker('ticket_channels', 'Ticket channels', choices.text_channels, '#') }}
         {{ multi_picker('ticket_categories', 'Ticket categories', choices.categories) }}
       </div>
-      <p class="muted">Choose ticket channels, categories, or both. Threads under selected channels are included. Staff should run the command in the selected member’s own ticket.</p>
+      <p class="muted">Select channels or categories. Threads are included. Run /verify in the member’s ticket.</p>
     </section>
 
     <section class="card verification-panel" aria-labelledby="verification-ticket">
       <h2 id="verification-ticket">Ticket message and roles</h2>
       <div class="verification-field" data-emoji-field>
-        <label>Ticket message<textarea name="ticket_message" rows="3" maxlength="2000" data-emoji-target required>{{ config.ticket_message }}</textarea></label>
+        <label>Ticket message<textarea name="ticket_message" rows="2" maxlength="2000" data-emoji-target required>{{ config.ticket_message }}</textarea></label>
         {{ emoji_button('ticket message') }}
       </div>
       <p class="muted"><code>{% raw %}{user}{% endraw %}</code> mentions the member. <code>{% raw %}{staff}{% endraw %}</code> inserts the staff member.</p>
@@ -119,7 +119,7 @@
       </div>
       <p class="muted">For the role to receive a ping, make it mentionable or give the bot <strong>Mention @everyone, @here, and All Roles</strong> in the welcome channel.</p>
       <div class="verification-field" data-emoji-field>
-        <label>Message<textarea name="welcome_message" rows="4" maxlength="2000" data-emoji-target required>{{ config.welcome_message }}</textarea></label>
+        <label>Message<textarea name="welcome_message" rows="3" maxlength="2000" data-emoji-target required>{{ config.welcome_message }}</textarea></label>
         {{ emoji_button('welcome message') }}
       </div>
       <p class="muted"><code>{% raw %}{user}{% endraw %}</code> and <code>{% raw %}{welcome_role}{% endraw %}</code> ping the selected member and role. Both messages also support <code>{% raw %}{role}{% endraw %}</code> for the first grant and <code>{% raw %}{roles}{% endraw %}</code> for all grants.</p>

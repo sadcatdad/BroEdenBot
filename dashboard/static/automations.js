@@ -59,7 +59,7 @@
   }
 
   function check(label, checked, change, disabled = !editable()) {
-    const node = el("input", { type: "checkbox" });
+    const node = el("input", { type: "checkbox", role: "switch" });
     node.checked = checked;
     node.disabled = disabled;
     node.addEventListener("change", () => change(node.checked));

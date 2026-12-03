@@ -27,9 +27,9 @@
         <tr>
           <td>{{ item.get("filename") or item.get("source_file") or "Unknown file" }}</td>
           <td><span class="badge">{{ item.get("status") or "unknown" }}</span></td>
-          <td>{{ item.get("messages_seen", 0) or 0 }}</td>
-          <td>{{ item.get("messages_imported", 0) or 0 }}</td>
-          <td>{{ (item.get("messages_skipped", 0) or 0) + (item.get("duplicates_skipped", 0) or 0) }}</td>
+          <td class="number">{{ item.get("messages_seen", 0) or 0 }}</td>
+          <td class="number">{{ item.get("messages_imported", 0) or 0 }}</td>
+          <td class="number">{{ (item.get("messages_skipped", 0) or 0) + (item.get("duplicates_skipped", 0) or 0) }}</td>
           <td>{{ item.get("channel_name") or "—" }}</td>
           <td>{{ item.get("imported_at")|friendly_datetime("—") }}</td>
         </tr>

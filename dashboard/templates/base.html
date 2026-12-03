@@ -49,12 +49,18 @@
       {% endif %}
 
       <nav class="primary-nav">
-        {% if has_scout_access %}
-        <a class="nav-item {{ 'active' if current_path.startswith('/scouts') else '' }}" href="{{ url_for('scouts_overview') }}" {% if current_path.startswith('/scouts') %}aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">◇</span><span>Scouts</span></a>
-        {% endif %}
+        {% set scouts_link %}
+          {% if has_scout_access %}
+          <a class="nav-item {{ 'active' if current_path.startswith('/scouts') else '' }}" href="{{ url_for('scouts_overview') }}" {% if current_path.startswith('/scouts') %}aria-current="page"{% endif %}>
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8 8-8 8-8-8Z"/></svg>
+            <span>Scouts</span>
+          </a>
+          {% endif %}
+        {% endset %}
         {% if view_mode == 'member' %}
         <div class="nav-group member-nav">
           <p class="nav-group-label">My Garden</p>
+          {{ scouts_link }}
           {% if can('brofiles.edit') %}
           <a class="nav-item {{ 'active' if current_path.startswith('/my-brofile') else '' }}" href="{{ url_for('my_brofile_page') }}" {% if current_path.startswith('/my-brofile') %}aria-current="page"{% endif %}>
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0M17 6h4m-2-2v4"/></svg>
@@ -93,7 +99,7 @@
         </div>
         {% endif %}
 
-        {% if can('features.view') or can('streaks.view') or can('events.view') or can('event_drops.manage') or can('brofiles.manage') %}
+        {% if has_scout_access or can('features.view') or can('streaks.view') or can('events.view') or can('event_drops.manage') or can('brofiles.manage') %}
         <div class="nav-group">
           <p class="nav-group-label">Community</p>
           {% if can('features.view') %}
@@ -126,6 +132,7 @@
             <span>Brofile Management</span>
           </a>
           {% endif %}
+          {{ scouts_link }}
         </div>
         {% endif %}
 
@@ -216,7 +223,17 @@
           <p class="nav-group-label">Admin Dashboard</p>
           {% if can('settings.view') %}
           <a class="nav-item {{ 'active' if current_path in ['/settings', '/settings/advanced'] else '' }}" href="{{ url_for('settings') }}" {% if current_path in ['/settings', '/settings/advanced'] %}aria-current="page"{% endif %}>
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8 4 2-1-2-4-2 .5a8 8 0 0 0-2-1.2L15.5 4h-5L10 6.3a8 8 0 0 0-2 1.2L6 7 4 11l2 1v2l-2 1 2 4 2-.5a8 8 0 0 0 2 1.2l.5 2.3h5l.5-2.3a8 8 0 0 0 2-1.2l2 .5 2-4-2-1v-2Z"/></svg>
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10.08 4.85 10.64 2.30 13.36 2.30 13.92 4.85
+                       15.70 5.59 17.90 4.17 19.83 6.10 18.41 8.30
+                       19.15 10.08 21.70 10.64 21.70 13.36 19.15 13.92
+                       18.41 15.70 19.83 17.90 17.90 19.83 15.70 18.41
+                       13.92 19.15 13.36 21.70 10.64 21.70 10.08 19.15
+                       8.30 18.41 6.10 19.83 4.17 17.90 5.59 15.70
+                       4.85 13.92 2.30 13.36 2.30 10.64 4.85 10.08
+                       5.59 8.30 4.17 6.10 6.10 4.17 8.30 5.59Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
             <span>Settings</span>
           </a>
           {% endif %}

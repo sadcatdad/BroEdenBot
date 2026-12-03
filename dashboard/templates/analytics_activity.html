@@ -7,7 +7,7 @@
 {% include "_analytics_nav.html" %}
 {% include "_analytics_ranges.html" %}
 {% if activity.available %}
-<section class="card-grid three">
+<section class="metric-strip card-grid three">
   <article class="card"><p class="label">Selected total</p><p class="metric">{{ "{:,}".format(activity.selected_total) }}</p></article>
   <article class="card"><p class="label">All-time total</p><p class="metric">{{ "{:,}".format(activity.all_time_total) }}</p></article>
   <article class="card"><p class="label">Recent delta</p><p class="metric">{{ "{:+.1f}%".format(activity.delta_percent) if activity.delta_percent is not none else "—" }}</p></article>

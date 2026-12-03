@@ -11,7 +11,7 @@
 {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
-<section class="card-grid">
+<section class="metric-strip card-grid">
   <article class="card"><p class="label">Sources</p><p class="metric">{{ kb_status.total_sources }}</p></article>
   <article class="card"><p class="label">Chunks</p><p class="metric">{{ kb_status.total_chunks }}</p></article>
   <article class="card"><p class="label">Public chunks</p><p class="metric">{{ kb_status.public_chunks }}</p></article>
@@ -34,7 +34,7 @@
         <td><strong>{{ source.source_name }}</strong></td>
         <td><span class="badge">{{ source.source_type }}</span></td>
         <td><span class="badge visibility-{{ source.source_visibility }}">{{ source.source_visibility }}</span></td>
-        <td>{{ source.chunk_count }}</td>
+        <td class="number">{{ source.chunk_count }}</td>
         <td>{{ source.updated_at|friendly_datetime("—") }}</td>
         <td>
           {% if can('ai.manage') %}<div class="table-actions">

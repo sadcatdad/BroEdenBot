@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-def friendly_datetime(value: object, empty: str = "Never", zone: tzinfo | str = timezone.utc) -> str:
+def friendly_datetime(value: object, empty: str = "Never", zone: tzinfo | str = timezone.utc, *, date_only: bool = False) -> str:
     if value is None or not str(value).strip():
         return empty
     try:
@@ -25,6 +25,8 @@ def friendly_datetime(value: object, empty: str = "Never", zone: tzinfo | str = 
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         local = parsed.astimezone(zone)
+        if date_only:
+            return f"{local:%b} {local.day}, {local.year}"
         clock = local.strftime("%I:%M %p %Z").lstrip("0")
         return f"{local:%B} {local.day}, {local.year} at {clock}"
     except (ValueError, OSError, OverflowError, ZoneInfoNotFoundError):

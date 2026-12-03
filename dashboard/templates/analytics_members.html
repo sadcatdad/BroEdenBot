@@ -13,7 +13,7 @@
   <thead><tr><th>Member</th><th>User ID</th><th>Messages</th><th>Active days</th><th>First seen</th><th>Last seen</th><th>Top channel</th></tr></thead>
   <tbody>{% for member in members %}<tr>
     <td>{{ member.display_name or member.username or "Unknown" }}{% if member.username and member.display_name %}<br><small class="muted">{{ member.username }}</small>{% endif %}</td>
-    <td><code>{{ member.user_id }}</code></td><td>{{ "{:,}".format(member.message_count) }}</td><td>{{ member.active_days }}</td>
+    <td><code>{{ member.user_id }}</code></td><td class="number">{{ "{:,}".format(member.message_count) }}</td><td class="number">{{ member.active_days }}</td>
     <td>{{ member.first_seen|friendly_datetime("—") }}</td><td>{{ member.last_seen|friendly_datetime("—") }}</td><td>#{{ member.top_channel_name or member.top_channel_id or "—" }}</td>
   </tr>{% endfor %}</tbody>
 </table></div></section>

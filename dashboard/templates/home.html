@@ -1,116 +1,88 @@
 {% extends "base.html" %}
+{% block page_assets %}<script defer src="{{ static_asset_url(request, 'overview.js') }}"></script>{% endblock %}
 {% block content %}
-<div class="page-heading">
-  <div>
-    <p class="eyebrow">Admin Dashboard</p>
-    <h1>Overview</h1>
-  </div>
-  <p class="muted">{{ current_time|friendly_datetime }}</p>
-</div>
+<header class="page-heading"><h1>Overview</h1><time class="muted">{{ current_time|friendly_datetime }}</time></header>
 
-<section class="card-grid overview-metrics">
-  <article class="card">
-    <p class="label">Admin Dashboard</p>
-    <p class="metric good">{{ dashboard_status }}</p>
-    <p class="muted">Protected by The Garden authentication and the configured outer access gate.</p>
-  </article>
-  <article class="card">
-    <p class="label">Bot status</p>
-    <p class="metric {{ 'good' if bot_configuration_status == 'Configured' else 'warning-text' }}">{{ bot_configuration_status }}</p>
-    <p class="muted">{{ bot_name }} · Guild ID: {{ guild_id }}</p>
-  </article>
-  <article class="card">
-    <p class="label">Shared database</p>
-    <p class="metric {{ 'good' if database.readable else 'warning-text' }}">
-      {{ "Readable" if database.readable else "Unavailable" }}
-    </p>
-    <p class="path">{{ database.path }}</p>
-  </article>
-  <article class="card">
-    <p class="label">Bank database</p>
-    <p class="metric {{ 'good' if bank_database.readable else 'warning-text' }}">
-      {{ "Readable" if bank_database.readable else "Unavailable" }}
-    </p>
-    <p class="path">{{ bank_database.path }}</p>
-  </article>
-  {% if ai_usage %}
-  <article class="card">
-    <p class="label">AI framework</p>
-    <p class="metric {{ 'good' if ai_usage.config.available else 'warning-text' }}">
-      {{ "Ready" if ai_usage.config.available else "Disabled" }}
-    </p>
-    <p class="muted">${{ "%.4f"|format(ai_usage.daily_spend_usd) }} today · {{ ai_usage.daily_requests }} requests</p>
-  </article>
-  {% endif %}
+<section class="health-strip card" aria-label="System health">
+  <span class="{{ 'good' if heartbeat else ('warning-text' if heartbeat is not none or bot_configuration_status != 'Configured' else 'muted') }}">
+    <i aria-hidden="true"></i>Bot {{ 'online' if heartbeat else ('heartbeat stale' if heartbeat is not none else bot_configuration_status|lower) }}
+  </span>
+  {% set readable = database.readable and bank_database.readable %}
+  <span class="{{ 'good' if readable else 'warning-text' }}"><i aria-hidden="true"></i>Databases {{ 'readable' if readable else 'need attention' }}</span>
+  {% if ai_usage %}<span class="{{ 'good' if ai_usage.config.available else 'warning-text' }}"><i aria-hidden="true"></i>AI {{ 'ready' if ai_usage.config.available else 'disabled' }} <small>(${{ "%.2f"|format(ai_usage.daily_spend_usd) }} today)</small></span>{% endif %}
+  <button class="button secondary small" id="show-diagnostics" type="button" aria-haspopup="dialog">System &amp; Config Diagnostics</button>
 </section>
 
-<section class="card">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">MEE6 bridge</p>
-      <h2>VC XP Role-Pulse Readiness</h2>
-    </div>
-    <div class="action-buttons">
-      {% if can('voice.view') %}<a class="button secondary small" href="{{ url_for('feature_detail', feature_key='voice') }}">Open VC XP Settings</a>{% endif %}
+{% if counts %}<section class="kpi-links" aria-label="Guild metrics">
+  {% for key, label, route, hint in [
+    ('streaks.view','Active streaks','streaks_page','Members with a current streak'),
+    ('automations.view','Automation runs · 24h','automations_page','Runs started in the last 24 hours'),
+    ('verification.manage','Pending verifications','member_verification_page','Started verifications awaiting the welcome message'),
+    ('reminders.view','Upcoming reminders','reminders_page','Upcoming reminders in this guild')
+  ] if key in counts %}
+  <a class="card kpi-link" href="{{ url_for(route).include_query_params(guild_id=guild_id, status='upcoming') if key == 'reminders.view' else url_for(route) }}" title="{{ hint }}">
+    <span>{{ label }}</span><strong class="number">{{ "{:,}".format(counts[key]) if counts[key] is not none else 'Unavailable' }}</strong>
+  </a>
+  {% endfor %}
+</section>{% endif %}
+
+<div class="command-center">
+  <section class="card">
+    <div class="section-heading"><h2>Recent activity</h2>{% if can('audit_log.view') %}<a href="{{ url_for('settings_audit') }}">Audit log</a>{% endif %}</div>
+    {% if activity %}
+    <ul class="activity-feed">
+      {% for event in activity %}<li>
+        <div><strong>{{ event.action|replace('.', ' · ')|replace('_', ' ')|capitalize }}</strong>
+        <small>{{ event.actor_label }}{% if not event.success %} · Failed{% endif %}</small></div>
+        <time>{{ event.created_at|friendly_datetime }}</time>
+      </li>{% endfor %}
+    </ul>
+    {% elif can('audit_log.view') %}<p class="muted">No dashboard activity recorded yet.</p>
+    {% else %}<p class="muted">Recent activity requires audit log access.</p>{% endif %}
+  </section>
+  <div class="command-tools">
+    {% set actions = [('operations.view','Bot operations','operations_page'),('automations.view','Automations','automations_page'),('verification.manage','Member verification','member_verification_page'),('visual.view','Visual Content Studio','visual_templates')] %}
+    {% if actions|selectattr(0, 'in', permissions)|list %}
+    <section class="card"><h2>Quick actions</h2><div class="action-buttons">
+      {% for permission, label, route in actions if can(permission) %}<a class="button secondary small" href="{{ url_for(route) }}">{{ label }}</a>{% endfor %}
+    </div></section>{% endif %}
+    <section class="card">
+      <div class="section-heading"><h2>VC XP bridge</h2>{% if can('voice.view') %}<a href="{{ url_for('feature_detail', feature_key='voice') }}">Configure</a>{% endif %}</div>
+      <strong class="{{ vcxp.status_class }}">{{ vcxp.status }}</strong>
+      <p class="muted">One pulse per {{ vcxp.minutes_per_pulse }} eligible minutes · {{ vcxp.paid_24h }} added in 24h</p>
+      {% for issue in vcxp.issues[:3] %}<p class="warning-text">{{ issue }}</p>{% endfor %}
+      {% if vcxp_message %}<div class="alert success" role="status">{{ vcxp_message }}</div>{% endif %}
+      {% if vcxp_error %}<div class="alert error" role="alert">{{ vcxp_error }}</div>{% endif %}
       {% if can('operations.manage') and vcxp.failed_24h %}
       <form method="post" action="{{ url_for('clear_failed_vcxp_pulses') }}" data-confirm="Clear all failed VC XP pulse records? Successful pulses and reward accounting will not be changed.">
-        <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <button class="button danger small" type="submit">Clear failed XP pulses</button>
-      </form>
-      {% endif %}
-    </div>
+        <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="button danger small">Clear failed XP pulses</button>
+      </form>{% endif %}
+    </section>
   </div>
-  {% if vcxp_message %}<div class="alert success" role="status">{{ vcxp_message }}</div>{% endif %}
-  {% if vcxp_error %}<div class="alert error" role="alert">{{ vcxp_error }}</div>{% endif %}
+</div>
+
+<dialog class="diagnostics" id="system-diagnostics" aria-labelledby="diagnostics-title">
+  <div class="section-heading"><h2 id="diagnostics-title">System &amp; Config Diagnostics</h2><form method="dialog"><button class="button secondary small" autofocus>Close</button></form></div>
   <div class="status-list">
-    <div><span>Status</span><strong class="{{ vcxp.status_class }}">{{ vcxp.status }}</strong></div>
-    <div><span>Automatic pulses</span><strong>{{ "Enabled" if vcxp.enabled else "Disabled" }}</strong></div>
-    <div>
-      <span>Trigger role</span>
-      <strong>
-        {% if vcxp.trigger_role_name %}
-          {{ vcxp.trigger_role_name }} · {{ vcxp.trigger_role_id }}
-        {% elif vcxp.trigger_role_id %}
-          {{ vcxp.trigger_role_id }}
-        {% else %}
-          Not configured
-        {% endif %}
-      </strong>
-    </div>
-    <div><span>Pulse rule</span><strong>{{ vcxp.minutes_per_pulse }} eligible minutes</strong></div>
-    <div><span>Reward start</span><strong>{{ vcxp.reward_start_at|friendly_datetime("Set on next bot startup") }}</strong></div>
-    <div><span>XP excluded roles</span><strong>{{ vcxp.xp_excluded_role_count }} configured</strong></div>
+    <div><span>Dashboard</span><strong>{{ dashboard_status }}</strong></div>
+    <div><span>Bot configuration</span><strong>{{ bot_configuration_status }}</strong></div>
+    <div><span>Bot · Guild ID</span><strong>{{ bot_name }} · {{ guild_id }}</strong></div>
+    {% for label, db in [('Shared database',database),('Bank database',bank_database)] %}
+    <div><span>{{ label }}</span><strong>{{ 'Readable' if db.readable else 'Unavailable' }} · <code>{{ db.path }}</code></strong></div>{% endfor %}
+    <div><span>Discord token</span><strong>{{ discord_token_status|capitalize }}</strong></div>
+    <div><span>Gemini API key</span><strong>{{ gemini_key_status|capitalize }}</strong></div>
+    <div><span>Gemini model values</span><strong>{{ "Configured" if gemini_models_configured else "Missing" }}</strong></div>
+    {% if ai_usage %}<div><span>AI model</span><strong>{{ ai_usage.config.default_model }}</strong></div>
+    <div><span>AI usage today</span><strong>${{ "%.4f"|format(ai_usage.daily_spend_usd) }} · {{ ai_usage.daily_requests }} requests</strong></div>{% endif %}
+  </div>
+  <h3>VC XP Role-Pulse Readiness</h3>
+  <div class="status-list">
+    <div><span>Automatic pulses</span><strong>{{ 'Enabled' if vcxp.enabled else 'Disabled' }}</strong></div>
+    <div><span>Trigger role</span><strong>{{ vcxp.trigger_role_name or '' }} {{ vcxp.trigger_role_id or 'Not configured' }}</strong></div>
+    <div><span>Reward start</span><strong>{{ vcxp.reward_start_at|friendly_datetime('Set on next bot startup') }}</strong></div>
+    <div><span>XP excluded roles</span><strong>{{ vcxp.xp_excluded_role_count }}</strong></div>
     <div><span>Legacy backlog</span><strong>{{ vcxp.unpaid_pulses }} pulses · {{ vcxp.unpaid_users }} users</strong></div>
-    <div><span>Recent role adds</span><strong>{{ vcxp.paid_24h }} added in 24h</strong></div>
     <div><span>Failed role adds</span><strong>{{ vcxp.failed_24h }} failed in 24h</strong></div>
   </div>
-  {% if vcxp.issues %}
-  <div class="alert warning compact-alert">
-    {% for issue in vcxp.issues[:3] %}
-    <div>{{ issue }}</div>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="alert success compact-alert">Admin Dashboard checks look clean. Run `/vcrewards audit` in Discord for the live role hierarchy check before enabling automation.</div>
-  {% endif %}
-</section>
-
-<section class="card">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Safe configuration check</p>
-      <h2>Service status</h2>
-    </div>
-  </div>
-  <div class="status-list">
-    <div><span>Discord token</span><strong>{{ discord_token_status }}</strong></div>
-    <div><span>Gemini API key</span><strong>{{ gemini_key_status }}</strong></div>
-    <div><span>Gemini model values</span><strong>{{ "configured" if gemini_models_configured else "missing" }}</strong></div>
-    {% if ai_usage %}
-    <div><span>AI default model</span><strong>{{ ai_usage.config.default_model }}</strong></div>
-    <div><span>AI dashboard</span><strong>{{ "visible" if ai_usage.config.dashboard_visible else "hidden" }}</strong></div>
-    {% endif %}
-    <div><span>Database file</span><strong>{{ "configured" if database.exists else "missing" }}</strong></div>
-  </div>
-</section>
+</dialog>
 {% endblock %}

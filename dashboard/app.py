@@ -112,6 +112,7 @@ from dashboard.events_manager import (
     unsubscribe_from_event,
     update_event_subscription,
 )
+from dashboard.overview import overview_metrics
 from dashboard.streaks_manager import (
     adjust_streak_day,
     initialize_streak_dashboard_schema,
@@ -1033,6 +1034,10 @@ async def users_page(request: Request) -> Response:
 async def home(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
+    context = template_context(request)
+    counts, heartbeat = await run_in_threadpool(overview_metrics, set(context["permissions"]))
+    activity = (await run_in_threadpool(list_audit_events, limit=6)
+                if context["can"]("audit_log.view") else [])
     database = database_status(find_database_path())
     bank_database = database_status(find_bank_database_path())
     ai_usage = ai_usage_overview(limit=5) if ai_dashboard_visible() else None
@@ -1045,8 +1050,8 @@ async def home(request: Request) -> Response:
     return templates.TemplateResponse(
         request=request,
         name="home.html",
-        context=template_context(
-            request,
+        context=dict(
+            context, counts=counts, activity=activity, heartbeat=heartbeat,
             page_title="Overview",
             dashboard_status="Online" if dashboard_enabled() else "Disabled",
             bot_name=os.getenv("BOT_NAME", "").strip() or "BroEdenBot",
@@ -3991,6 +3996,7 @@ async def reminders_page(request: Request) -> Response:
     if redirect := login_redirect(request):
         return redirect
     filters = {
+        "search": request.query_params.get("search", "").strip(),
         "guild_id": request.query_params.get("guild_id", "").strip(),
         "reminder_type": request.query_params.get("reminder_type", "").strip(),
         "status": request.query_params.get("status", "").strip(),
@@ -4002,7 +4008,7 @@ async def reminders_page(request: Request) -> Response:
     }
     try:
         reminders = list_dashboard_reminders(limit=100, **filters)
-        overview = dashboard_reminder_overview(**filters)
+        overview = dashboard_reminder_overview(guild_id=filters["guild_id"])
     except (OSError, sqlite3.Error, ValueError) as exc:
         reminders = []
         overview = {

@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-heading">
-  <div><p class="eyebrow">Content workspace</p><h1>Visual Content Studio</h1><p class="muted">Customize the assets, branding, layouts, and templates used by BroEdenBot’s generated images.</p></div>
+  <div><h1>Visual Content Studio</h1></div>
 </div>
-{% include "_visual_nav.html" %}
 {% if message %}<div class="alert success" role="status">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+<div class="gallery-toolbar">
+{% include "_visual_nav.html" %}
 <form class="toolbar" method="get">
   <label>Category
     <select name="category" data-auto-submit>
@@ -14,6 +15,7 @@
     </select>
   </label>
 </form>
+</div>
 <section class="visual-template-grid">
   {% for item in visual_templates %}
   <article class="card visual-template-card">
@@ -22,12 +24,12 @@
     </a>
     <div class="visual-card-copy">
       <div class="split-heading"><div><p class="eyebrow">{{ item.category }}</p><h2>{{ item.display_name }}</h2></div><span class="badge status-{{ item.status }}">{{ item.status|replace('_', ' ')|capitalize }}</span></div>
-      <p>{{ item.description }}</p>
+      <p class="template-description" title="{{ item.description }}">{{ item.description }}</p>
       <dl class="compact-details">
         <div><dt>Canvas</dt><dd>{{ item.canvas.width }} × {{ item.canvas.height }} px</dd></div>
         <div><dt>Ratio</dt><dd>{{ item.aspect_ratio }}</dd></div>
-        <div><dt>Theme</dt><dd>{{ item.theme_name or "Global default" }}</dd></div>
-        <div><dt>Updated</dt><dd>{{ item.updated_at|friendly_datetime("Built-in") }}</dd></div>
+        <div><dt>Theme</dt><dd class="truncate" title="{{ item.theme_name or 'Global default' }}">{{ item.theme_name or "Global default" }}</dd></div>
+        <div><dt>Updated</dt><dd class="truncate" title="{{ item.updated_at|friendly_datetime("Built-in") }}">{{ item.updated_at|friendly_datetime("Built-in", date_only=true) }}</dd></div>
       </dl>
       <div class="action-buttons">
         <a class="button" href="{{ url_for('visual_template_edit', template_key=item.template_key) }}">Customize</a>

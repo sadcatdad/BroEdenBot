@@ -304,7 +304,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .card-grid.overview-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); }
 .card {
   min-width: 0;
-  padding: 1.25rem;
+  padding: var(--card-padding);
   background: linear-gradient(180deg, rgba(25, 25, 35, .98), rgba(21, 21, 30, .98));
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
@@ -317,7 +317,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .good { color: var(--good); }
 .warning-text { color: var(--warning); }
 .status-list, .settings-list { display: grid; }
-.status-list > div, .settings-list > div, .leaderboard li { display: flex; justify-content: space-between; gap: 1rem; padding: .82rem 0; border-top: 1px solid var(--border-soft); }
+.status-list > div, .settings-list > div, .leaderboard li { display: flex; justify-content: space-between; gap: 1rem; padding: var(--row-padding) 0; border-top: 1px solid var(--border-soft); }
 .status-list > div:first-child, .settings-list > div:first-child { border-top: 0; }
 .status-list > div > :last-child { text-align: right; overflow-wrap: anywhere; }
 .settings-list span { max-width: 65%; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
@@ -335,7 +335,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .leaderboard li span { margin-right: auto; }
 .table-wrap { max-width: 100%; overflow-x: auto; border-radius: .65rem; }
 table { width: 100%; border-collapse: collapse; font-size: .86rem; }
-th, td { padding: .75rem; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
+th, td { padding: var(--row-padding) .65rem; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
 th { color: var(--muted); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
 tbody tr { transition: background .12s ease; }
 tbody tr:hover { background: rgba(255, 255, 255, .018); }
@@ -1100,7 +1100,6 @@ details summary { color: var(--muted); cursor: pointer; }
   .page-heading { align-items: flex-start; flex-direction: column; }
   .page-heading > .button, .page-heading > .action-buttons, .page-heading > .create-asset-menu { width: 100%; }
   .page-heading > .button, .page-heading > .action-buttons .button, .page-heading > .create-asset-menu > summary { justify-content: center; }
-  .card { padding: 1.05rem; }
   .section-heading { align-items: flex-start; flex-direction: column; }
   .settings-list > div { align-items: flex-start; flex-direction: column; }
   .settings-list span { max-width: 100%; text-align: left; }
@@ -1148,8 +1147,9 @@ details summary { color: var(--muted); cursor: pointer; }
 .visual-editor-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(18rem, .8fr); align-items: start; gap: 1rem; }
 .visual-editor-sidebar { position: sticky; top: 1rem; }
 .visual-preview-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.detail-image { display: block; width: 100%; height: auto; max-height: min(40vh, 20rem); object-fit: contain; }
 .visual-preview-compare figure { margin: 0; }
-.visual-preview-compare img { display: block; width: 100%; max-height: 34rem; object-fit: contain; background: #0c0d12; border: 1px solid var(--border); border-radius: .7rem; }
+.visual-preview-compare img { display: block; width: 100%; height: clamp(7rem, 20vh, 13rem); object-fit: contain; background: #0c0d12; border: 1px solid var(--border); border-radius: .7rem; }
 .visual-preview-compare figcaption { margin-top: .45rem; color: var(--muted); text-align: center; }
 .asset-slot-editor { padding: 1rem 0; border-top: 1px solid var(--border); }
 .asset-slot-editor:first-of-type { border-top: 0; }
@@ -1518,37 +1518,6 @@ details summary { color: var(--muted); cursor: pointer; }
 .brofile-directory-badge { width: 3.6rem; max-height: 3.6rem; object-fit: contain; filter: drop-shadow(0 .3rem .45rem rgba(0,0,0,.4)); }
 .brofile-management-page,
 .brofile-delete-page { display: grid; gap: 1.25rem; }
-.brofile-management-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .8rem;
-}
-.brofile-management-metrics .metric-card {
-  display: grid;
-  gap: .1rem;
-  min-width: 0;
-  padding: 1rem;
-  background:
-    radial-gradient(circle at 100% 0, rgba(240,59,159,.12), transparent 60%),
-    var(--panel);
-  border: 1px solid var(--border-soft);
-  border-radius: .9rem;
-  box-shadow: var(--shadow-card);
-}
-.brofile-management-metrics .metric-card > span {
-  color: var(--muted);
-  font-size: .72rem;
-  font-weight: 800;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
-.brofile-management-metrics .metric-card > strong {
-  margin-block: .1rem;
-  font-size: clamp(1.7rem, 3vw, 2.35rem);
-  line-height: 1;
-}
-.brofile-management-metrics .metric-card > small { color: var(--muted); }
-.brofile-management-metrics .bro-mark { font-size: inherit; }
 .brofile-storage-manager,
 .brofile-member-manager,
 .brofile-delete-confirmation { display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 1.5rem); scroll-margin-top: 1rem; }
@@ -1632,7 +1601,6 @@ details summary { color: var(--muted); cursor: pointer; }
   .brofile-management-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .brofile-management-statuses { grid-column: 2; }
   .brofile-management-actions { grid-column: 3; grid-row: 1 / span 2; flex-direction: column; align-items: stretch; }
-  .brofile-management-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
   .brofile-connect-card,
@@ -1663,7 +1631,6 @@ details summary { color: var(--muted); cursor: pointer; }
   .brofile-management-actions form { display: contents; }
   .brofile-management-page .split-heading { align-items: stretch; flex-direction: column; }
   .brofile-pagination { justify-content: space-between; }
-  .brofile-management-metrics { grid-template-columns: 1fr; }
 }
 
 /* Author display rules must not reveal filtered or conditionally hidden content. */
