@@ -99,15 +99,16 @@
   background: var(--panel);
   padding: .65rem .8rem;
 }
-.verification-embed ul { margin: .4rem 0 0; padding-inline-start: 1.15rem; }
+.verification-guide-body { display: flex; align-items: start; gap: .75rem; margin-top: .4rem; }
+.verification-guide-body ul { flex: 1; min-width: 0; margin: 0; padding-inline-start: 1.15rem; }
 .verification-sample img { display: inline-block; width: 1.2em; height: 1.2em; object-fit: contain; vertical-align: -.2em; }
 .verification-sample .verification-guide-image {
   display: block;
-  width: auto;
+  width: 5rem;
   height: auto;
-  max-width: 100%;
-  max-height: 18rem;
-  margin-top: .65rem;
+  max-width: 25%;
+  max-height: 5rem;
+  object-position: top right;
   border-radius: .35rem;
 }
 .verification-sample .verification-guide-image[hidden] { display: none; }

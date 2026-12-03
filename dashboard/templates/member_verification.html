@@ -151,10 +151,10 @@
         <span class="muted" data-guide-count aria-live="polite"></span>
       </div>
       <div class="verification-field">
-        <label for="verification-guide-image">Embed image</label>
+        <label for="verification-guide-image">Embed thumbnail</label>
         <input id="verification-guide-image" type="file" name="guide_image" accept=".png,.gif,.jpg,.jpeg,image/png,image/gif,image/jpeg"
           aria-describedby="verification-image-help verification-image-status" data-max-bytes="{{ max_image_bytes }}">
-        <p class="muted" id="verification-image-help">PNG, GIF, or JPEG, up to {{ max_image_mib }} MiB. Shown below the channel list.</p>
+        <p class="muted" id="verification-image-help">PNG, GIF, or JPEG, up to {{ max_image_mib }} MiB. Shown in the top-right corner of the embed.</p>
         {% if guide_image_url %}
         <label class="verification-remove-image"><input type="checkbox" name="remove_guide_image"{% if remove_image %} checked{% endif %}> Remove saved image</label>
         {% endif %}
@@ -176,9 +176,11 @@
         <p class="verification-message" data-welcome-preview></p>
         <div class="verification-embed" data-guide-embed>
           <strong data-guide-heading></strong>
-          <ul data-guide-preview></ul>
-          <img class="verification-guide-image" data-guide-image-preview data-saved-src="{{ guide_image_url }}"
-            alt="Getting Started embed image"{% if guide_image_url and not remove_image %} src="{{ guide_image_url }}"{% else %} hidden{% endif %}>
+          <div class="verification-guide-body">
+            <ul data-guide-preview></ul>
+            <img class="verification-guide-image" data-guide-image-preview data-saved-src="{{ guide_image_url }}"
+              alt="Getting Started thumbnail"{% if guide_image_url and not remove_image %} src="{{ guide_image_url }}"{% else %} hidden{% endif %}>
+          </div>
         </div>
       </div>
     </section>

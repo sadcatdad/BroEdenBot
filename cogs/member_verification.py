@@ -233,7 +233,7 @@ class MemberVerification(commands.Cog):
         file = discord.utils.MISSING
         if image:
             file = discord.File(BytesIO(image.data), filename=image.filename)
-            embed.set_image(url=f"attachment://{file.filename}")
+            embed.set_thumbnail(url=f"attachment://{file.filename}")
         try:
             message = await welcome.send(
                 store.render_message(config.welcome_message, values),

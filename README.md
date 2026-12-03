@@ -163,8 +163,8 @@ explicit `ENABLED_MODULES` list and restart the self-hosted bot to register
    name or category and arrange their descriptions in the order they should
    appear. Use **Emoji** in either message, the guide heading, or a guide
    description to insert Unicode or synced server emoji. Optionally upload a
-   PNG, GIF, or JPEG up to 8 MiB as the embed image. It appears below the guide
-   channels and is sent as a Discord attachment, so the bot also needs
+   PNG, GIF, or JPEG up to 8 MiB as the **Embed thumbnail**. It appears in
+   the top-right corner and is sent as a Discord attachment, so the bot also needs
    **Attach Files** in the welcome channel. Upload a replacement or select
    **Remove saved image** and save to remove it from future welcomes. Check the
    preview in The Garden, then enable and save when ready. The ticket template also accepts

@@ -267,7 +267,7 @@ def test_verify_uses_ordered_steps_and_allows_only_intended_notifications(server
 
 
 @pytest.mark.parametrize("format_name,extension", [("PNG", "png"), ("GIF", "gif"), ("JPEG", "jpg")])
-def test_verify_sends_optional_image_as_embed_attachment(server, format_name, extension):
+def test_verify_sends_optional_image_as_embed_thumbnail(server, format_name, extension):
     data = guide_file(format_name)
     revision, settings = store.load_settings(GUILD)
     store.save_settings(GUILD, revision, settings, "owner", image=store.validate_guide_image(data))
@@ -281,7 +281,9 @@ def test_verify_sends_optional_image_as_embed_attachment(server, format_name, ex
     try:
         assert file.filename == f"getting-started.{extension}"
         assert file.fp.read() == data
-        assert kwargs["embed"].image.url == f"attachment://getting-started.{extension}"
+        embed = kwargs["embed"].to_dict()
+        assert embed["thumbnail"]["url"] == f"attachment://getting-started.{extension}"
+        assert "image" not in embed
     finally:
         file.close()
 
