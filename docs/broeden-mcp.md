@@ -16,6 +16,14 @@ This service is shipped with the repo. Use the existing self-hosted Git deployme
 
 ### 1. Authorize the connector on the server
 
+On your Mac you can reuse the existing deploy SSH route directly:
+
+```sh
+python3 -B "$HOME/Documents/BroEdenBot/scripts/broeden_mcp_connect.py" --setup
+```
+
+This opens the server's interactive scope setup. It does not redeploy or restart the bot. When the setup asks for public knowledge sources, you can collect all enabled public source IDs without copying each row manually: in a separate Mac Terminal tab, run `python3 -B "$HOME/Documents/BroEdenBot/scripts/broeden_mcp_connect.py" --public-knowledge-ids`. Review the returned comma-separated list and paste it into the setup prompt if approved. It outputs IDs only, not knowledge content. If you need to replay approved answers, `--setup-from-stdin` invokes the same server setup without a terminal; it still validates the IDs and requires an explicit final save answer. Keep any production IDs and private configuration out of Git. After saving, run the same command with `--check` instead of `--setup` to verify noninteractive SSH and the server-side grant.
+
 From an authenticated terminal on the Linux host (not inside the bot container):
 
 ```sh

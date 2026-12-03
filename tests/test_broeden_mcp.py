@@ -12,7 +12,7 @@ from unittest.mock import patch
 from scripts.broeden_mcp import Connector, Protocol, ToolError, readable_db
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from broeden_mcp_connect import connector_command  # noqa: E402
+from broeden_mcp_connect import connector_command, PUBLIC_KNOWLEDGE_IDS_CODE  # noqa: E402
 
 
 class ConnectorTests(unittest.TestCase):
@@ -206,6 +206,16 @@ class ConnectorTests(unittest.TestCase):
         response=protocol.handle({'jsonrpc':'2.0','id':2,'method':'tools/list'})
         self.assertIn('error',response)
 
+    def test_public_knowledge_id_helper(self):
+        # Mirror the deployed source checkout while using only synthetic data.
+        self.root.joinpath('source').symlink_to(Path(__file__).resolve().parents[1], target_is_directory=True)
+        process = subprocess.run([sys.executable, '-B', '-c', PUBLIC_KNOWLEDGE_IDS_CODE], cwd=self.root, capture_output=True, text=True, timeout=10, check=True)
+        self.assertEqual(process.stdout.strip(), '1')
+        command = connector_command(['ssh', '-tt', 'host'], '~/broedenbot', public_knowledge_ids=True)
+        self.assertIn('-T', command)
+        self.assertIn('BatchMode=yes', command)
+        self.assertIn("source_visibility=", command[-1])
+
     def test_ssh_command_uses_no_pty(self):
         command=connector_command(['ssh','-tt','host'],'~/broedenbot')
         self.assertIn('-T',command)
@@ -213,6 +223,17 @@ class ConnectorTests(unittest.TestCase):
         self.assertIn('BatchMode=yes',command)
         self.assertIn('"$HOME"/broedenbot',command[-1])
         self.assertNotIn('sudo',command[-1])
+        setup_command=connector_command(['ssh','-tt','host'],'~/broedenbot',setup=True)
+        self.assertIn('-t',setup_command)
+        self.assertNotIn('BatchMode=yes',setup_command)
+        self.assertIn('broeden_mcp_setup.py --config mcp-owner.json',setup_command[-1])
+        replay=connector_command(['ssh','-tt','host'],'~/broedenbot',setup_from_stdin=True)
+        self.assertIn('-T',replay)
+        self.assertIn('BatchMode=yes',replay)
+        self.assertTrue(replay[-1].endswith('broeden_mcp_setup.py --config mcp-owner.json'))
+        checked=connector_command(['ssh','-tt','host'],'~/broedenbot',check=True)
+        self.assertIn('BatchMode=yes',checked)
+        self.assertTrue(checked[-1].endswith('--check'))
 
 
 if __name__=='__main__':
