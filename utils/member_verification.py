@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
+from dataclasses import dataclass
+from io import BytesIO
 from typing import Annotated, Optional
 
+from PIL import Image, ImageSequence
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from utils.image_safety import check_image_dimensions
 from utils.settings import get_setting, settings_database_path
 from utils.sqlite import AutoClosingSQLiteConnection, configure_sync_connection
 
 Snowflake = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{16,19}$")]
 MAX_GUIDE_ROWS = 20
 DEFAULT_GUIDE_COLOR = "#55c7e6"
+MAX_GUIDE_IMAGE_MIB = 8
+MAX_GUIDE_IMAGE_BYTES = MAX_GUIDE_IMAGE_MIB * 1024 * 1024
+GUIDE_IMAGE_FORMATS = {"PNG": ("png", "image/png"), "GIF": ("gif", "image/gif"), "JPEG": ("jpg", "image/jpeg")}
+IMAGE_ID_PATTERN = r"^[0-9a-f]{64}$"
 TICKET_TYPES = {"text", "news"}
 GUIDE_TYPES = {"text", "news", "forum", "media", "voice", "stage_voice"}
 TICKET_TOKENS = {"user", "staff", "role", "roles"}
@@ -67,6 +76,7 @@ class VerificationConfig(BaseModel):
     )
     guide_heading: str = Field(default="Getting Started", min_length=1, max_length=256)
     guide_color: str = DEFAULT_GUIDE_COLOR
+    guide_image_id: Optional[Annotated[str, StringConstraints(pattern=IMAGE_ID_PATTERN)]] = None
     guide: list[GuideRow] = Field(default_factory=list, max_length=MAX_GUIDE_ROWS)
 
     @field_validator("guide_color")
@@ -122,6 +132,45 @@ class RevisionConflict(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class GuideImage:
+    format: str
+    data: bytes
+
+    @property
+    def filename(self) -> str:
+        return f"getting-started.{GUIDE_IMAGE_FORMATS[self.format][0]}"
+
+    @property
+    def content_type(self) -> str:
+        return GUIDE_IMAGE_FORMATS[self.format][1]
+
+
+def validate_guide_image(data: bytes) -> GuideImage:
+    if not data:
+        raise ValueError("The selected image is empty.")
+    if len(data) > MAX_GUIDE_IMAGE_BYTES:
+        raise ValueError(f"The embed image must be {MAX_GUIDE_IMAGE_MIB} MiB or smaller.")
+    try:
+        with Image.open(BytesIO(data)) as image:
+            format_name = image.format
+            if format_name not in GUIDE_IMAGE_FORMATS:
+                raise ValueError("Choose a PNG, GIF, or JPEG image.")
+            check_image_dimensions(image)
+            image.verify()
+        with Image.open(BytesIO(data)) as image:
+            total_pixels = 0
+            for count, frame in enumerate(ImageSequence.Iterator(image), start=1):
+                check_image_dimensions(frame)
+                total_pixels += frame.width * frame.height
+                if count > 600 or total_pixels > 120_000_000:
+                    raise ValueError("Choose an animation with fewer or smaller frames.")
+                frame.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError("Choose a readable PNG, GIF, or JPEG image.") from error
+    return GuideImage(format_name, data)
+
+
 def _connect() -> sqlite3.Connection:
     return configure_sync_connection(sqlite3.connect(settings_database_path(), factory=AutoClosingSQLiteConnection))
 
@@ -151,6 +200,13 @@ def initialize() -> None:
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE (guild_id, member_id, joined_at)
             );
+            CREATE TABLE IF NOT EXISTS verification_guide_images (
+                guild_id TEXT NOT NULL,
+                image_id TEXT NOT NULL,
+                format TEXT NOT NULL,
+                data BLOB NOT NULL,
+                PRIMARY KEY (guild_id, image_id)
+            );
         """)
 
 
@@ -167,12 +223,36 @@ def load_settings(guild: str) -> tuple[int, VerificationConfig]:
         return _settings(db, guild)
 
 
-def save_settings(guild: str, revision: int, config: VerificationConfig, actor: str) -> int:
+def load_guide_image(guild: str, image_id: str) -> GuideImage | None:
+    with _connect() as db:
+        row = db.execute(
+            "SELECT format, data FROM verification_guide_images WHERE guild_id=? AND image_id=?",
+            (guild, image_id),
+        ).fetchone()
+    return GuideImage(row["format"], row["data"]) if row else None
+
+
+def save_settings(
+    guild: str, revision: int, config: VerificationConfig, actor: str,
+    *, image: GuideImage | None = None, remove_image: bool = False,
+) -> int:
+    if image and remove_image:
+        raise ValueError("Choose a replacement image or remove the saved image.")
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         current, previous = _settings(db, guild)
         if current != revision:
             raise RevisionConflict("These settings changed while you were editing. Reload before saving.")
+        image_id = previous.guide_image_id
+        if image:
+            image_id = hashlib.sha256(image.data).hexdigest()
+            db.execute(
+                "INSERT OR IGNORE INTO verification_guide_images (guild_id, image_id, format, data) VALUES (?, ?, ?, ?)",
+                (guild, image_id, image.format, image.data),
+            )
+        elif remove_image:
+            image_id = None
+        config = config.model_copy(update={"guide_image_id": image_id})
         if config == previous:
             return current
         db.execute(

@@ -426,7 +426,7 @@ def required_permission(path: str, method: str) -> str | None:
     # /mcp is a machine endpoint with its own per-request bearer authorization.
     if path in {"/health", "/login", "/logout", "/view-mode", "/mcp"} or path.startswith("/auth/discord/") or path.startswith("/static/"):
         return None
-    if path == "/operations/verification":
+    if path == "/operations/verification" or path.startswith("/operations/verification/"):
         return "verification.manage"
     if path in {"/users", "/settings/users"} or path.startswith("/settings/access"):
         return "access.manage"

@@ -79,9 +79,11 @@
 <div class="alert error verification-errors" role="alert">
   <strong>Settings could not be saved.</strong>
   <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  {% if reselect_image %}<p>Choose the image again before resubmitting.</p>{% endif %}
 </div>
 {% endif %}
-<form class="verification-layout" data-verification-form data-guide-limit="{{ max_guide_rows }}" data-default-color="{{ default_guide_color }}" method="post" action="{{ url_for('member_verification_save') }}">
+{% set guide_image_url = request.url_for('member_verification_image', image_id=config.guide_image_id).path if config.guide_image_id else '' %}
+<form class="verification-layout" data-verification-form data-guide-limit="{{ max_guide_rows }}" data-default-color="{{ default_guide_color }}" method="post" enctype="multipart/form-data" action="{{ url_for('member_verification_save') }}">
   <input type="hidden" name="csrf" value="{{ csrf_token }}">
   <input type="hidden" name="revision" value="{{ revision }}">
   <div class="verification-editor">
@@ -148,6 +150,16 @@
         <button type="button" class="button secondary" data-guide-add>Add channel</button>
         <span class="muted" data-guide-count aria-live="polite"></span>
       </div>
+      <div class="verification-field">
+        <label for="verification-guide-image">Embed image</label>
+        <input id="verification-guide-image" type="file" name="guide_image" accept=".png,.gif,.jpg,.jpeg,image/png,image/gif,image/jpeg"
+          aria-describedby="verification-image-help verification-image-status" data-max-bytes="{{ max_image_bytes }}">
+        <p class="muted" id="verification-image-help">PNG, GIF, or JPEG, up to {{ max_image_mib }} MiB. Shown below the channel list.</p>
+        {% if guide_image_url %}
+        <label class="verification-remove-image"><input type="checkbox" name="remove_guide_image"{% if remove_image %} checked{% endif %}> Remove saved image</label>
+        {% endif %}
+        <p id="verification-image-status" role="status" hidden></p>
+      </div>
     </section>
     <div class="verification-inline"><button class="button" type="submit">Save settings</button></div>
   </div>
@@ -165,6 +177,8 @@
         <div class="verification-embed" data-guide-embed>
           <strong data-guide-heading></strong>
           <ul data-guide-preview></ul>
+          <img class="verification-guide-image" data-guide-image-preview data-saved-src="{{ guide_image_url }}"
+            alt="Getting Started embed image"{% if guide_image_url and not remove_image %} src="{{ guide_image_url }}"{% else %} hidden{% endif %}>
         </div>
       </div>
     </section>

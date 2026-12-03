@@ -13,6 +13,11 @@ if (verificationForm) {
   const colorInput = form.elements.guide_color;
   const swatch = form.querySelector("[data-color-swatch]");
   const embed = form.querySelector("[data-guide-embed]");
+  const imageInput = form.elements.guide_image;
+  const removeImage = form.elements.remove_guide_image;
+  const imagePreview = form.querySelector("[data-guide-image-preview]");
+  const imageStatus = form.querySelector("#verification-image-status");
+  let draftImageUrl;
   const channelDialog = document.querySelector("[data-channel-dialog]");
   const channelSearch = channelDialog.querySelector("[data-dialog-search]");
   const channelResults = channelDialog.querySelector("[data-channel-results]");
@@ -77,6 +82,25 @@ if (verificationForm) {
     if (!/^#[0-9a-f]{6}$/i.test(value)) return;
     swatch.value = value.toLowerCase();
     embed.style.borderInlineStartColor = value;
+  }
+
+  function updateImagePreview() {
+    const file = imageInput.files[0];
+    const oversized = file && file.size > Number(imageInput.dataset.maxBytes);
+    const error = oversized ? "The image is too large. Choose a smaller file." : "";
+    imageInput.setCustomValidity(error);
+    imageStatus.textContent = error;
+    imageStatus.hidden = !error;
+    const previousUrl = draftImageUrl;
+    draftImageUrl = file && !oversized ? URL.createObjectURL(file) : undefined;
+    const source = draftImageUrl || (removeImage?.checked ? "" : imagePreview.dataset.savedSrc);
+    if (source) {
+      if (imagePreview.getAttribute("src") !== source) imagePreview.setAttribute("src", source);
+    } else {
+      imagePreview.removeAttribute("src");
+    }
+    imagePreview.hidden = !source;
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
   }
 
   function updateChannel(field) {
@@ -247,6 +271,19 @@ if (verificationForm) {
     updateColor();
   });
   colorInput.addEventListener("input", updateColor);
+  imageInput.addEventListener("change", () => {
+    if (imageInput.files.length && removeImage) removeImage.checked = false;
+    updateImagePreview();
+  });
+  removeImage?.addEventListener("change", () => {
+    if (removeImage.checked) imageInput.value = "";
+    updateImagePreview();
+  });
+  imagePreview.addEventListener("error", () => {
+    imagePreview.hidden = true;
+    imageStatus.textContent = "This image could not be previewed. Choose another image.";
+    imageStatus.hidden = false;
+  });
   swatch.value = form.dataset.defaultColor;
   swatch.hidden = false;
   enhanceFields(form);

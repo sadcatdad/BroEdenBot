@@ -2,12 +2,14 @@ import asyncio
 import re
 from collections import deque
 from datetime import datetime, timezone
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import discord
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from cogs import member_verification as command
 from dashboard.app import app
@@ -25,6 +27,14 @@ TICKET = "990000000000000006"
 ARRIVALS = "990000000000000007"
 RULES = "990000000000000008"
 FORUM = "990000000000000009"
+
+
+def guide_file(format_name):
+    output = BytesIO()
+    with Image.new("RGB", (6, 5), "blue") as first, Image.new("RGB", (6, 5), "green") as second:
+        options = {"save_all": True, "append_images": [second], "duration": 100} if format_name == "GIF" else {}
+        first.save(output, format_name, **options)
+    return output.getvalue()
 
 
 @pytest.fixture
@@ -70,7 +80,7 @@ def test_garden_save_validation_csrf_and_stale_revision(verification, monkeypatc
         assert "member_verification.js?v=" in page.text
         assert "welcome_wave" in page.text
         assert page.headers["cache-control"] == "private, no-store"
-        form = verification.model_dump(exclude={"guide", "enabled"})
+        form = verification.model_dump(exclude={"guide", "enabled", "guide_image_id"})
         form.update(
             csrf=re.search(r'name="csrf" value="([^"]+)"', page.text)[1], revision="0", enabled="on",
             guide_channel=[FORUM, RULES], guide_description=["Browse the guides", "Read the rules"],
@@ -96,6 +106,53 @@ def test_garden_save_validation_csrf_and_stale_revision(verification, monkeypatc
         assert client.post(url, data={**form, "revision": "1", "enabled": "off"}).status_code == 200
         assert not store.load_settings(GUILD)[1].enabled
         assert [row["enabled"] for row in store.settings_history(GUILD)] == [0, 1]
+
+
+def test_garden_embed_image_upload_replace_and_remove(verification, monkeypatch):
+    for name, value in {
+        "DASHBOARD_ENABLED": "true", "DASHBOARD_USERNAME": "owner", "DASHBOARD_PASSWORD": "verification-password",
+        "DASHBOARD_SECRET_KEY": "verification-test-session", "DASHBOARD_AUTH_MODE": "password",
+        "DASHBOARD_PUBLIC_URL": "", "ENABLED_MODULES": "member_verification",
+    }.items():
+        monkeypatch.setenv(name, value)
+    url = "/operations/verification"
+    with TestClient(app) as client:
+        login_page = client.get("/login")
+        csrf = re.search(r'name="csrf" value="([^\"]+)"', login_page.text)[1]
+        assert client.post("/login", data={"username": "owner", "password": "verification-password", "csrf": csrf}).status_code == 200
+        page = client.get(url)
+        form = {
+            "csrf": re.search(r'name="csrf" value="([^\"]+)"', page.text)[1],
+            "revision": "0", "guide_heading": "Image test", "ticket_message": "Approved {user}",
+            "welcome_message": "Welcome {user}, {welcome_role}!",
+        }
+        gif = guide_file("GIF")
+        files = {"guide_image": ("hello.gif", gif, "image/gif")}
+        assert client.post(url, data={**form, "csrf": "invalid"}, files=files).status_code == 400
+        bad_upload = client.post(url, data=form, files={"guide_image": ("fake.png", b"<html>", "image/png")})
+        assert bad_upload.status_code == 422 and "readable PNG, GIF, or JPEG" in bad_upload.text
+        assert store.load_settings(GUILD)[0] == 0
+        assert client.post(url, data=form, files=files).status_code == 200
+        _, saved = store.load_settings(GUILD)
+        image_path = f"{url}/image/{saved.guide_image_id}"
+        image = client.get(image_path)
+        assert image.content == gif
+        assert image.headers["content-type"] == "image/gif"
+        assert image.headers["cache-control"] == "private, no-store"
+        assert image.headers["x-content-type-options"] == "nosniff"
+        assert store.load_guide_image("another-guild", saved.guide_image_id) is None
+        with TestClient(app) as guest:
+            assert guest.get(image_path, follow_redirects=False).status_code == 303
+
+        png = guide_file("PNG")
+        stale = client.post(url, data=form, files={"guide_image": ("replace.png", png, "image/png")})
+        assert stale.status_code == 409
+        assert store.load_settings(GUILD)[1].guide_image_id == saved.guide_image_id
+        assert client.post(url, data={**form, "revision": "1"}, files={"guide_image": ("replace.png", png, "image/png")}).status_code == 200
+        assert store.load_settings(GUILD)[1].guide_image_id != saved.guide_image_id
+        assert client.post(url, data={**form, "revision": "2", "remove_guide_image": "on"}).status_code == 200
+        assert store.load_settings(GUILD)[1].guide_image_id is None
+        assert client.get(image_path).content == gif
 
 
 class Role:
@@ -204,8 +261,29 @@ def test_verify_uses_ordered_steps_and_allows_only_intended_notifications(server
         f"• <#{RULES}> — Read the rules", f"• <#{FORUM}> — Browse the guides",
     ]
     assert kwargs["embed"].colour.value == 0x9A56D1
+    assert kwargs["file"] is discord.utils.MISSING
     assert "already verified" in run_verify(server)
     assert server.events.count("welcome") == 1
+
+
+@pytest.mark.parametrize("format_name,extension", [("PNG", "png"), ("GIF", "gif"), ("JPEG", "jpg")])
+def test_verify_sends_optional_image_as_embed_attachment(server, format_name, extension):
+    data = guide_file(format_name)
+    revision, settings = store.load_settings(GUILD)
+    store.save_settings(GUILD, revision, settings, "owner", image=store.validate_guide_image(data))
+    with pytest.raises(command.VerificationError, match="Attach Files"):
+        run_verify(server)
+    assert server.events == []
+    server.permissions.attach_files = True
+    assert "posted the welcome" in run_verify(server)
+    kwargs = server.seen["welcome"][1]
+    file = kwargs["file"]
+    try:
+        assert file.filename == f"getting-started.{extension}"
+        assert file.fp.read() == data
+        assert kwargs["embed"].image.url == f"attachment://getting-started.{extension}"
+    finally:
+        file.close()
 
 
 def test_verify_retries_partial_role_and_welcome_without_repeating_completed_work(server):

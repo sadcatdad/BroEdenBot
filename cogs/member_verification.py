@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from io import BytesIO
 
 import discord
 from discord import app_commands
@@ -27,10 +28,12 @@ def ticket_in_scope(config, channel):
     )
 
 
-def check_welcome(channel, bot_member, welcome_role):
+def check_welcome(channel, bot_member, welcome_role, *, include_image=False):
     permissions = channel.permissions_for(bot_member)
     if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
         raise VerificationError("I need View Channel, Send Messages, and Embed Links in the welcome channel.")
+    if include_image and not permissions.attach_files:
+        raise VerificationError("I need Attach Files in the welcome channel to send the Getting Started image.")
     if not welcome_role.mentionable and not permissions.mention_everyone:
         raise VerificationError(
             f"The welcome role ({welcome_role.name}) cannot be pinged in the welcome channel. "
@@ -172,9 +175,14 @@ class MemberVerification(commands.Cog):
             or welcome_role.is_default()
         ):
             raise VerificationError("Choose a valid welcome role and a text channel outside the ticket scope in The Garden.")
-        check_welcome(welcome, bot_member, welcome_role)
+        check_welcome(welcome, bot_member, welcome_role, include_image=bool(config.guide_image_id))
         if any(guild.get_channel(int(row.channel)) is None for row in config.guide):
             raise VerificationError("A Getting Started channel is missing. Update the guide in The Garden.")
+        image = None
+        if config.guide_image_id:
+            image = await asyncio.to_thread(store.load_guide_image, guild_id, config.guide_image_id)
+            if image is None:
+                raise VerificationError("The Getting Started image is missing. Replace or remove it in The Garden.")
 
         if not run:
             run = await asyncio.to_thread(store.start_run, guild_id, str(member_id), joined_at, str(actor.id), str(ticket.id))
@@ -222,10 +230,15 @@ class MemberVerification(commands.Cog):
             title=config.guide_heading, description=store.guide_description(config.guide),
             color=int(config.guide_color[1:], 16),
         )
+        file = discord.utils.MISSING
+        if image:
+            file = discord.File(BytesIO(image.data), filename=image.filename)
+            embed.set_image(url=f"attachment://{file.filename}")
         try:
             message = await welcome.send(
                 store.render_message(config.welcome_message, values),
                 embed=embed,
+                file=file,
                 allowed_mentions=discord.AllowedMentions(
                     everyone=False, users=[target], roles=[welcome_role], replied_user=False,
                 ),

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from contextlib import closing
 
 from fastapi import HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from dashboard.auth import csrf_is_valid, current_user
 from dashboard.db import readonly_connection
@@ -110,7 +112,8 @@ def form_config(form):
 def install_member_verification_routes(app, templates, context):
     path = "/operations/verification"
 
-    async def render(request, guild, *, config=None, revision=0, choices=None, errors=(), status_code=200):
+    async def render(request, guild, *, config=None, revision=0, choices=None, errors=(), status_code=200,
+                     remove_image=False, reselect_image=False):
         history = await asyncio.to_thread(verification.settings_history, guild) if guild else []
         modules = enabled_modules()
         return templates.TemplateResponse(
@@ -121,6 +124,9 @@ def install_member_verification_routes(app, templates, context):
                 config=config, revision=revision, choices=choices, history=history, errors=errors,
                 max_guide_rows=verification.MAX_GUIDE_ROWS,
                 default_guide_color=verification.DEFAULT_GUIDE_COLOR,
+                max_image_mib=verification.MAX_GUIDE_IMAGE_MIB,
+                max_image_bytes=verification.MAX_GUIDE_IMAGE_BYTES,
+                remove_image=remove_image, reselect_image=reselect_image,
                 saved=request.session.pop("member_verification_saved", False),
             ),
         )
@@ -139,24 +145,32 @@ def install_member_verification_routes(app, templates, context):
 
     @app.post(path, name="member_verification_save")
     async def save(request: Request):
-        async with request.form(max_files=0, max_fields=200) as form:
+        async with request.form(max_files=1, max_fields=200) as form:
             if not csrf_is_valid(request, str(form.get("csrf") or "")):
                 raise HTTPException(400, "Invalid CSRF token.")
             revision = form.get("revision", "")
             if not isinstance(revision, str) or not revision.isdecimal() or len(revision) > 16:
                 raise HTTPException(422, "Reload the page to get the current settings revision.")
             draft = form_config(form)
-        guild = verification.configured_guild()
-        if not guild:
-            raise HTTPException(409, "Set GUILD_ID before saving Member Verification.")
-        user = await require_live_access(request, guild)
+            guild = verification.configured_guild()
+            if not guild:
+                raise HTTPException(409, "Set GUILD_ID before saving Member Verification.")
+            user = await require_live_access(request, guild)
+            remove_image = form.get("remove_guide_image") == "on"
+            upload = form.get("guide_image")
+            if upload and not isinstance(upload, UploadFile):
+                raise HTTPException(422, "Choose a PNG, GIF, or JPEG image file.")
+            image_data = await upload.read(verification.MAX_GUIDE_IMAGE_BYTES + 1) if upload and upload.filename else None
         await asyncio.to_thread(verification.initialize)
         choices = await asyncio.to_thread(discord_choices, guild)
+        status_code = 422
         try:
             config = verification.VerificationConfig.model_validate(draft)
             validate_choices(config, choices)
+            image = await asyncio.to_thread(verification.validate_guide_image, image_data) if image_data is not None else None
             await asyncio.to_thread(
                 verification.save_settings, guild, int(revision), config, user["username"],
+                image=image, remove_image=remove_image,
             )
         except ValidationError as error:
             errors = [
@@ -165,12 +179,27 @@ def install_member_verification_routes(app, templates, context):
                 for item in error.errors(include_url=False, include_context=False, include_input=False)[:8]
             ]
         except verification.RevisionConflict as error:
-            return await render(request, guild, config=draft, revision=revision, choices=choices,
-                                errors=[str(error)], status_code=409)
+            errors = [str(error)]
+            status_code = 409
         except ValueError as error:
             errors = [str(error)]
         else:
             request.session["member_verification_saved"] = True
             return RedirectResponse(url=request.url_for("member_verification_page"), status_code=303)
+        _, saved = await asyncio.to_thread(verification.load_settings, guild)
+        draft["guide_image_id"] = saved.guide_image_id
         return await render(request, guild, config=draft, revision=revision, choices=choices,
-                            errors=errors, status_code=422)
+                            errors=errors, status_code=status_code, remove_image=remove_image,
+                            reselect_image=image_data is not None)
+
+    @app.get(path + "/image/{image_id}", name="member_verification_image")
+    async def guide_image(request: Request, image_id: str):
+        guild = verification.configured_guild()
+        await require_live_access(request, guild)
+        if not guild or not re.fullmatch(verification.IMAGE_ID_PATTERN, image_id):
+            raise HTTPException(404, "Embed image was not found.")
+        await asyncio.to_thread(verification.initialize)
+        image = await asyncio.to_thread(verification.load_guide_image, guild, image_id)
+        if image is None:
+            raise HTTPException(404, "Embed image was not found.")
+        return Response(image.data, media_type=image.content_type)
