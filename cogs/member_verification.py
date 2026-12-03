@@ -149,9 +149,7 @@ class MemberVerification(commands.Cog):
             raise VerificationError("Choose a current human member who has completed Discord’s rules screening.")
 
         joined_at = target.joined_at.isoformat()
-        run = await asyncio.to_thread(store.find_run, guild_id, str(member_id), joined_at)
-        if run and run["welcome_message"]:
-            return "This member was already verified and welcomed for their current server membership."
+        run = await asyncio.to_thread(store.find_pending_run, guild_id, str(member_id), joined_at)
         if run and str(ticket.id) != run["ticket_channel"]:
             raise VerificationError("Resume verification in the original ticket.")
         if not run or not run["ticket_message"]:
@@ -159,9 +157,7 @@ class MemberVerification(commands.Cog):
 
         roles = {str(role.id): role for role in guild_roles}
         if not run or not run["roles_updated"]:
-            grants, removals = role_changes(config, roles, target, actor, bot_member, guild)
-            if not run and not (grants or removals):
-                return "This member already has the configured access. No welcome was sent."
+            role_changes(config, roles, target, actor, bot_member, guild)
 
         try:
             welcome = await guild.fetch_channel(int(config.welcome_channel))
@@ -186,6 +182,8 @@ class MemberVerification(commands.Cog):
 
         if not run:
             run = await asyncio.to_thread(store.start_run, guild_id, str(member_id), joined_at, str(actor.id), str(ticket.id))
+            if run is None:
+                raise VerificationError("A verification for this member has already started. Rerun /verify in the original ticket if it needs to be resumed.")
         run_id = run["id"]
         values = message_values(config, target, actor, welcome_role)
         if not run["ticket_message"]:

@@ -194,10 +194,10 @@ the welcome destination and role-ping permission, sends the ticket message,
 updates roles, and posts the welcome and guide together. The command gives staff
 an ephemeral status or a link to the welcome. If a step fails after the ticket
 message, correct the reported issue and rerun in the original ticket. Recorded
-steps are skipped and unfinished steps use the current settings. A completed
-verification is recorded once per server membership. A member who rejoins can
-be verified again. The journal stores IDs and delivery progress, and does not
-copy ticket content into The Garden or the public announcement.
+steps are skipped and unfinished steps use the current settings. After a run
+completes, staff can use `/verify` again for the same member, including when
+their roles already match. Each new run posts a fresh ticket message and welcome
+with the configured pings. The journal stores IDs and delivery progress.
 
 ## Automations in The Garden
 

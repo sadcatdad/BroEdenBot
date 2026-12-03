@@ -1,5 +1,6 @@
 import asyncio
 import re
+import sqlite3
 from collections import deque
 from datetime import datetime, timezone
 from io import BytesIO
@@ -262,8 +263,11 @@ def test_verify_uses_ordered_steps_and_allows_only_intended_notifications(server
     ]
     assert kwargs["embed"].colour.value == 0x9A56D1
     assert kwargs["file"] is discord.utils.MISSING
-    assert "already verified" in run_verify(server)
-    assert server.events.count("welcome") == 1
+    first_nonces = [server.seen[step][1]["nonce"] for step in ("ticket", "welcome")]
+    server.interaction.channel.id += 30
+    assert "posted the welcome" in run_verify(server)
+    assert server.events == ["ticket", "grant", "remove", "welcome", "ticket", "welcome"]
+    assert all(server.seen[step][1]["nonce"] != nonce for step, nonce in zip(("ticket", "welcome"), first_nonces))
 
 
 @pytest.mark.parametrize("format_name,extension", [("PNG", "png"), ("GIF", "gif"), ("JPEG", "jpg")])
@@ -292,6 +296,11 @@ def test_verify_retries_partial_role_and_welcome_without_repeating_completed_wor
     server.fail.extend(["remove", "welcome"])
     with pytest.raises(command.VerificationError, match="Role changes did not finish"):
         run_verify(server)
+    ticket_id = server.interaction.channel.id
+    server.interaction.channel.id += 30
+    with pytest.raises(command.VerificationError, match="original ticket"):
+        run_verify(server)
+    server.interaction.channel.id = ticket_id
     with pytest.raises(command.VerificationError, match="could not post the welcome"):
         run_verify(server)
     failed_nonce = server.seen["welcome"][1]["nonce"]
@@ -310,10 +319,45 @@ def test_verify_preflights_pings_and_live_staff_permissions_before_mutation(serv
     assert server.events == []
 
 
-def test_verify_does_not_announce_existing_verified_members(server):
+def test_verify_posts_for_existing_verified_members_without_reapplying_roles(server):
     server.target.roles = [server.verified]
-    assert "already has the configured access" in run_verify(server)
-    assert server.events == []
+    assert "posted the welcome" in run_verify(server)
+    assert server.events == ["ticket", "welcome"]
+
+
+def test_repeat_verification_migrates_completed_and_pending_runs(tmp_path, monkeypatch):
+    path = tmp_path / "legacy-verification.db"
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE verification_runs (
+                id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, member_id TEXT NOT NULL,
+                joined_at TEXT NOT NULL, started_by TEXT NOT NULL, ticket_channel TEXT NOT NULL,
+                ticket_message TEXT, roles_updated INTEGER NOT NULL DEFAULT 0, welcome_channel TEXT,
+                welcome_message TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (guild_id, member_id, joined_at)
+            );
+            INSERT INTO verification_runs VALUES
+                (7, 'guild', 'completed', 'joined', 'staff', 'ticket', '111', 1, 'arrivals', '222', 'yesterday'),
+                (8, 'guild', 'pending', 'joined', 'staff', 'ticket', '333', 1, NULL, NULL, 'today');
+        """)
+    store.initialize()
+    store.initialize()
+
+    assert store.find_pending_run("guild", "completed", "joined") is None
+    pending = store.find_pending_run("guild", "pending", "joined")
+    assert (pending["id"], pending["ticket_message"], pending["roles_updated"]) == (8, "333", 1)
+    repeat = store.start_run("guild", "completed", "joined", "staff", "new ticket")
+    assert repeat["id"] > pending["id"]
+    assert store.start_run("guild", "completed", "joined", "staff", "other ticket") is None
+    store.record_welcome(repeat["id"], 444, 555)
+    assert store.start_run("guild", "completed", "joined", "staff", "other ticket") is not None
+
+    with sqlite3.connect(path) as db:
+        history = db.execute(
+            "SELECT id, ticket_message, welcome_message, updated_at FROM verification_runs WHERE id IN (7, 8) ORDER BY id"
+        ).fetchall()
+    assert history == [(7, "111", "222", "yesterday"), (8, "333", None, "today")]
 
 
 def test_verify_rechecks_staff_roles_after_ticket_delivery(server):

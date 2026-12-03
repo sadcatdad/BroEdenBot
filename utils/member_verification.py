@@ -175,9 +175,24 @@ def _connect() -> sqlite3.Connection:
     return configure_sync_connection(sqlite3.connect(settings_database_path(), factory=AutoClosingSQLiteConnection))
 
 
+_RUN_SCHEMA = """CREATE TABLE IF NOT EXISTS verification_runs (
+    id INTEGER PRIMARY KEY,
+    guild_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    joined_at TEXT NOT NULL,
+    started_by TEXT NOT NULL,
+    ticket_channel TEXT NOT NULL,
+    ticket_message TEXT,
+    roles_updated INTEGER NOT NULL DEFAULT 0,
+    welcome_channel TEXT,
+    welcome_message TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)"""
+
+
 def initialize() -> None:
     with _connect() as db:
-        db.executescript("""
+        db.executescript(f"""
             CREATE TABLE IF NOT EXISTS verification_settings_revisions (
                 guild_id TEXT NOT NULL,
                 revision INTEGER NOT NULL,
@@ -186,20 +201,7 @@ def initialize() -> None:
                 changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (guild_id, revision)
             );
-            CREATE TABLE IF NOT EXISTS verification_runs (
-                id INTEGER PRIMARY KEY,
-                guild_id TEXT NOT NULL,
-                member_id TEXT NOT NULL,
-                joined_at TEXT NOT NULL,
-                started_by TEXT NOT NULL,
-                ticket_channel TEXT NOT NULL,
-                ticket_message TEXT,
-                roles_updated INTEGER NOT NULL DEFAULT 0,
-                welcome_channel TEXT,
-                welcome_message TEXT,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE (guild_id, member_id, joined_at)
-            );
+            {_RUN_SCHEMA};
             CREATE TABLE IF NOT EXISTS verification_guide_images (
                 guild_id TEXT NOT NULL,
                 image_id TEXT NOT NULL,
@@ -208,6 +210,19 @@ def initialize() -> None:
                 PRIMARY KEY (guild_id, image_id)
             );
         """)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='verification_runs_pending' AND type='index'").fetchone():
+            return
+        db.execute("BEGIN IMMEDIATE")
+        # The previous table-level UNIQUE constraint also covered completed runs.
+        if any(index["origin"] == "u" for index in db.execute("PRAGMA index_list('verification_runs')")):
+            columns = ("id, guild_id, member_id, joined_at, started_by, ticket_channel, ticket_message, "
+                       "roles_updated, welcome_channel, welcome_message, updated_at")
+            db.execute("ALTER TABLE verification_runs RENAME TO verification_runs_previous")
+            db.execute(_RUN_SCHEMA)
+            db.execute(f"INSERT INTO verification_runs ({columns}) SELECT {columns} FROM verification_runs_previous")
+            db.execute("DROP TABLE verification_runs_previous")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS verification_runs_pending
+                      ON verification_runs (guild_id, member_id, joined_at) WHERE welcome_message IS NULL""")
 
 
 def _settings(db, guild: str) -> tuple[int, VerificationConfig]:
@@ -271,23 +286,26 @@ def settings_history(guild: str) -> list[dict]:
         )]
 
 
-def find_run(guild: str, member: str, joined_at: str) -> dict | None:
+def find_pending_run(guild: str, member: str, joined_at: str) -> dict | None:
     with _connect() as db:
         row = db.execute(
-            "SELECT * FROM verification_runs WHERE guild_id=? AND member_id=? AND joined_at=?",
+            """SELECT * FROM verification_runs
+               WHERE guild_id=? AND member_id=? AND joined_at=? AND welcome_message IS NULL""",
             (guild, member, joined_at),
         ).fetchone()
         return dict(row) if row else None
 
 
-def start_run(guild: str, member: str, joined_at: str, actor: str, ticket: str) -> dict:
+def start_run(guild: str, member: str, joined_at: str, actor: str, ticket: str) -> dict | None:
     with _connect() as db:
         row = db.execute(
             """INSERT INTO verification_runs (guild_id, member_id, joined_at, started_by, ticket_channel)
-               VALUES (?, ?, ?, ?, ?) RETURNING *""",
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (guild_id, member_id, joined_at) WHERE welcome_message IS NULL DO NOTHING
+               RETURNING *""",
             (guild, member, joined_at, actor, ticket),
         ).fetchone()
-        return dict(row)
+        return dict(row) if row else None
 
 
 def record_ticket(run_id: int, message_id: int) -> None:
